@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { DEMO_CODE_HEADER } from '@waver/shared';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -142,11 +142,15 @@ async function bookableBusiness() {
 
 function chat(sessionId: string, body: { text?: string; choice?: string }) {
   if (!sessions.includes(sessionId)) sessions.push(sessionId);
-  return request(app)
-    .post('/api/v1/demo/chat')
-    .set(DEMO_CODE_HEADER, code)
-    .send({ sessionId, ...body })
-    .expect(200);
+  return (
+    request(app)
+      .post('/api/v1/demo/chat')
+      .set(DEMO_CODE_HEADER, code)
+      // El chat tiene tope de 10 por minuto por IP: cada llamada, con la suya.
+      .set('X-Forwarded-For', `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`)
+      .send({ sessionId, ...body })
+      .expect(200)
+  );
 }
 
 beforeAll(async () => {

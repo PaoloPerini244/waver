@@ -67,9 +67,15 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # La demo publicada es con invitación (demo:invite): un código del bot con mensajes de sobra.
           DEMO_CODE: ${{ secrets.DEMO_CODE }}
-        run: >-
-          pnpm --filter @waver/api bot:eval --target ${{ inputs.target }}
-          ${{ inputs.target == 'local' && format('--model {0}', inputs.model) || '' }}
+          # Los inputs van por env, no dentro del script (inyección de shell).
+          TARGET: ${{ inputs.target }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          if [ "$TARGET" = local ]; then
+            pnpm --filter @waver/api bot:eval --target local --model "$MODEL"
+          else
+            pnpm --filter @waver/api bot:eval --target remote
+          fi
       - name: Informe
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
