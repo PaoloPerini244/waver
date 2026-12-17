@@ -34,6 +34,13 @@ const envSchema = z
     PROXY_SECRET: secret.optional(),
     /** Cifra los secretos del segundo factor (TOTP) en la base; obligatoria en producción. */
     MFA_KEY: secret.optional(),
+    /** Bot de `/probar` (ficha «Bot de turnos con IA»): sin key ni `BOT_FAKE_LLM`, responde 503. */
+    GEMINI_API_KEY: optional.pipe(z.string().min(1).optional()),
+    BOT_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+    /** LLM falso para tests y E2E (sin clave); en producción, rechazado. */
+    BOT_FAKE_LLM: z.stringbool().default(false),
+    BOT_DAILY_BUDGET_USD: z.coerce.number().positive().default(1),
+    BOT_MAX_PER_SESSION: z.coerce.number().int().positive().default(20),
     /** `gmail-api` y `resend` mandan por HTTPS: Render free bloquea los puertos SMTP (D55, D56). */
     /** Mails (separados por coma) que entran al panel de la plataforma; vacío, nadie. */
     PLATFORM_ADMINS: z
@@ -83,6 +90,9 @@ const envSchema = z
     }
     if (env.NODE_ENV === 'production' && !env.MFA_KEY) {
       ctx.addIssue({ code: 'custom', path: ['MFA_KEY'], message: 'es obligatoria' });
+    }
+    if (env.NODE_ENV === 'production' && env.BOT_FAKE_LLM) {
+      ctx.addIssue({ code: 'custom', path: ['BOT_FAKE_LLM'], message: 'no va en producción' });
     }
     if (env.NODE_ENV === 'production' && !env.PROXY_SECRET) {
       ctx.addIssue({ code: 'custom', path: ['PROXY_SECRET'], message: 'es obligatoria' });

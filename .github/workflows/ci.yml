@@ -112,6 +112,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:migrate
       - run: psql "$MIGRATION_DATABASE_URL" -c "alter role turnok_api password 'turnok_api'"
+      # La demo (`peluqueria-demo`) para el E2E de `/probar`.
+      - run: pnpm db:seed
       - run: pnpm --filter @waver/e2e exec playwright install --with-deps chromium
       - run: pnpm test:e2e
       - if: failure()

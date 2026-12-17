@@ -1,4 +1,5 @@
 import type { ColumnType, Generated } from 'kysely';
+import type { DemoInviteKind } from '@waver/shared';
 
 /**
  * Tipos de las tablas para Kysely. Se completa con cada migración
@@ -358,8 +359,78 @@ export interface RateLimitsTable {
   expires_at: Timestamp;
 }
 
+export interface DemoInvitesTable {
+  id: Generated<string>;
+  code_hash: string;
+  kind: DemoInviteKind;
+  label: string;
+  expires_at: Timestamp;
+  max_uses: number;
+  used: Generated<number>;
+  revoked_at: Timestamp | null;
+  created_at: DefaultTimestamp;
+}
+
+export interface BotSessionsTable {
+  id: string;
+  invite_id: string | null;
+  /** jsonb: datos del cliente que guardó el bot (`BotCustomer`). */
+  customer: ColumnType<unknown, string | null | undefined, string | null>;
+  created_at: DefaultTimestamp;
+}
+
+export interface BotProposalsTable {
+  session_id: string;
+  /** Número del turno en la conversación (lo que ve el modelo). */
+  n: number;
+  service_id: string;
+  resource_id: string;
+  starts_at: Date;
+  /** El turno reservado con «Sí, reservar». */
+  booking_id: string | null;
+  /** Cambio propuesto con `cambiar_turno`, hasta el botón «Sí, cambiar». */
+  change_starts_at: Date | null;
+  change_resource_id: string | null;
+  /** Lo último que hizo el chat con el turno (resaltado en «Lo que ve el negocio»). */
+  action: 'booked' | 'cancelled' | 'rescheduled' | null;
+  acted_at: Date | null;
+  created_at: DefaultTimestamp;
+}
+
+export interface BotMessagesTable {
+  id: Generated<string>;
+  session_id: string;
+  direction: 'in' | 'out';
+  body: string;
+  /** jsonb: botones de la respuesta (`[{ id, title }]`). */
+  buttons: ColumnType<unknown, string | null | undefined, string | null>;
+  /** jsonb: pasos de la respuesta del bot (`TraceStep[]`). */
+  trace: ColumnType<unknown, string | null | undefined, string | null>;
+  created_at: DefaultTimestamp;
+}
+
+export interface LlmUsageTable {
+  id: Generated<string>;
+  session_id: string | null;
+  message_id: string | null;
+  model: string;
+  rounds: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  /** `numeric`: pg lo devuelve como texto. */
+  cost_usd: ColumnType<string, string, string>;
+  ms: number;
+  created_at: DefaultTimestamp;
+}
+
 export interface Database {
   rate_limits: RateLimitsTable;
+  demo_invites: DemoInvitesTable;
+  bot_sessions: BotSessionsTable;
+  bot_messages: BotMessagesTable;
+  bot_proposals: BotProposalsTable;
+  llm_usage: LlmUsageTable;
   users: UsersTable;
   sessions: SessionsTable;
   email_tokens: EmailTokensTable;

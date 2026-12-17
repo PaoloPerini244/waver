@@ -36,6 +36,7 @@ export default defineConfig({
         CRON_SECRET: 'c'.repeat(32),
         LOG_LEVEL: 'warn',
         PLATFORM_ADMINS: 'plataforma-e2e@example.com',
+        BOT_FAKE_LLM: 'true',
       },
     },
     {

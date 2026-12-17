@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { confirmEmail, login, newEmail, password } from './helpers.ts';
+import { confirmEmail, demoInvite, login, newEmail, password } from './helpers.ts';
 
 test('crear cuenta, salir y volver a entrar', async ({ page }) => {
   const email = newEmail();
@@ -7,6 +7,7 @@ test('crear cuenta, salir y volver a entrar', async ({ page }) => {
   await page.getByLabel('Nombre').fill('Persona E2E');
   await page.getByLabel('Mail').fill(email);
   await page.getByLabel('Contraseña').fill(password);
+  await page.getByLabel('Código de invitación').fill(await demoInvite('signup'));
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
 
   // Sin sesión hasta abrir el enlace del mail; sin confirmar, no entra.
@@ -49,6 +50,7 @@ test('«Revisá tu mail» sigue sola cuando el mail se confirma en otro disposit
   await page.getByLabel('Nombre').fill('Persona E2E');
   await page.getByLabel('Mail').fill(email);
   await page.getByLabel('Contraseña').fill(password);
+  await page.getByLabel('Código de invitación').fill(await demoInvite('signup'));
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
   await expect(page.getByText('Revisá tu mail')).toBeVisible();
 
@@ -72,6 +74,7 @@ test('abrir el enlace de confirmación ya usado no deja trabado a nadie', async 
   await page.getByLabel('Nombre').fill('Persona E2E');
   await page.getByLabel('Mail').fill(email);
   await page.getByLabel('Contraseña').fill(password);
+  await page.getByLabel('Código de invitación').fill(await demoInvite('signup'));
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
   await expect(page.getByText('Revisá tu mail')).toBeVisible();
   await confirmEmail(email);
@@ -88,6 +91,7 @@ test('«Revisá tu mail» avisa de Spam y reenvía el mail sin sesión', async (
   await page.getByLabel('Nombre').fill('Persona E2E');
   await page.getByLabel('Mail').fill(email);
   await page.getByLabel('Contraseña').fill(password);
+  await page.getByLabel('Código de invitación').fill(await demoInvite('signup'));
   await page.getByRole('button', { name: 'Crear cuenta' }).click();
 
   await expect(page.getByText('revisá Spam o Promociones')).toBeVisible();

@@ -449,6 +449,18 @@ export function createBusinessesService(deps: BusinessesDeps) {
       });
     },
 
+    /** Hay una invitación del equipo vigente con ese token (para crear cuenta sin código). */
+    async isInvitationPending(token: string): Promise<boolean> {
+      const invitation = await db
+        .selectFrom('invitations')
+        .select('id')
+        .where('token_hash', '=', hash(token))
+        .where('accepted_at', 'is', null)
+        .where('expires_at', '>', now())
+        .executeTakeFirst();
+      return Boolean(invitation);
+    },
+
     /** La acepta solo la cuenta con el mail invitado, ya verificado. */
     async acceptInvitation(
       user: User,

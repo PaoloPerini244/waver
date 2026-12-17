@@ -11,6 +11,8 @@
     "test:integration": "vitest run --project integration",
     "db:migrate": "node --env-file-if-exists=../../.env src/db/migrate.ts",
     "db:seed": "node --env-file-if-exists=../../.env src/scripts/seed-demo.ts",
+    "bot:eval": "node --env-file-if-exists=../../.env src/scripts/bot-eval.ts",
+    "demo:invite": "node --env-file-if-exists=../../.env src/scripts/demo-invite.ts",
     "db:api-role": "node --env-file-if-exists=../../.env src/scripts/api-role-password.ts",
     "mail:ethereal": "node src/scripts/ethereal-account.ts"
   },

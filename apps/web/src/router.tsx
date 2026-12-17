@@ -21,6 +21,7 @@ import { SettingsSection } from './pages/panel/settings-section.tsx';
 import { TeamSection } from './pages/panel/team-section.tsx';
 import { TimeOffSection } from './pages/panel/time-off-section.tsx';
 import { PlatformPage } from './pages/platform/platform-page.tsx';
+import { TryBotPage } from './pages/try-bot-page.tsx';
 import { PrivacyPage } from './pages/privacy-page.tsx';
 import { RegisterPage } from './pages/register-page.tsx';
 import { ResetPasswordPage } from './pages/reset-password-page.tsx';
@@ -39,6 +40,7 @@ export const router = createBrowserRouter([
   { path: '/invitacion', element: <AcceptInvitationPage /> },
   { path: '/turnos/ver', element: <BookingTokenPage /> },
   { path: '/privacidad', element: <PrivacyPage /> },
+  { path: '/probar', element: <TryBotPage /> },
   { path: '/plataforma', element: <PlatformPage /> },
   { path: '/plataforma/negocios', element: <PlatformPage section="businesses" /> },
   { path: '/plataforma/negocios/:id', element: <PlatformPage section="business" /> },

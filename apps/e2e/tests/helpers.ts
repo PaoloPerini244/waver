@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import pg from 'pg';
 
@@ -122,7 +122,9 @@ export function rememberEmailMfa(email: string) {
 /** Cuenta creada por la API, con el mail confirmado y la sesión en `request`. */
 export async function account(request: APIRequestContext, name = 'Cliente E2E') {
   const email = newEmail();
-  const res = await request.post('/api/v1/auth/register', { data: { name, email, password } });
+  const res = await request.post('/api/v1/auth/register', {
+    data: { name, email, password, inviteCode: await demoInvite('signup') },
+  });
   if (!res.ok()) throw new Error(`registro: ${res.status()}`);
   await confirmEmail(email);
   // El registro no abre sesión (no revela si el mail ya tenía cuenta): se entra con la clave.
@@ -255,4 +257,28 @@ export async function login(page: Page, email: string) {
     await page.getByLabel('Código de la app').fill(await totpCode(secret));
     await page.getByRole('button', { name: 'Verificar' }).click();
   }
+}
+
+/**
+ * Invitación de la portada (`bot` para `/probar`, `signup` para crear cuenta), cargada directo en la base temporal (lo mismo que
+ * `demo:invite`): se guarda el hash del código normalizado, como en `@waver/shared`.
+ */
+export async function demoInvite(kind: 'bot' | 'signup' = 'bot', label = 'E2E') {
+  const chars = randomUUID().replace(/-/g, '').toUpperCase().slice(0, 12);
+  const code = `WV-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8)}`;
+  const hash = createHash('sha256')
+    .update(code.replace(/[^A-Z0-9]/g, ''))
+    .digest('hex');
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    await client.query(
+      `insert into demo_invites (code_hash, kind, label, expires_at, max_uses)
+       values ($1, $2, $3, now() + interval '1 day', 20)`,
+      [hash, kind, label],
+    );
+  } finally {
+    await client.end();
+  }
+  return code;
 }

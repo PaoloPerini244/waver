@@ -18,6 +18,9 @@ import { businessRoutes } from './modules/businesses/routes.ts';
 import type { BusinessesService } from './modules/businesses/service.ts';
 import type { CatalogService } from './modules/catalog/service.ts';
 import { cronRoutes } from './modules/cron/routes.ts';
+import type { DemoInvites } from './modules/demo/invites.ts';
+import type { DemoChat } from './modules/demo/chat.ts';
+import { demoRoutes } from './modules/demo/routes.ts';
 import type { FilesCleanup } from './modules/files/cleanup.ts';
 import { healthRoutes, type HealthDeps } from './modules/health/routes.ts';
 import { receiptRoutes } from './modules/payments/routes.ts';
@@ -37,6 +40,12 @@ export interface AppDeps extends HealthDeps {
   files: FilesCleanup;
   privacy: PrivacyService;
   platform: PlatformService;
+  /** Códigos de invitación de la portada (bot de `/probar` y crear cuenta). */
+  demoInvites: DemoInvites;
+  /** Bot de `/probar`; sin IA configurada, `POST /demo/chat` responde 503. */
+  demoChat?: DemoChat | undefined;
+  /** Crear cuenta pide código o invitación del equipo. Solo los tests lo apagan. */
+  requireSignupInvite?: boolean;
   /** Mails de `PLATFORM_ADMINS` (en minúsculas): los únicos que ven `/platform/*`. */
   platformAdmins?: readonly string[];
   /** Secreto de `POST /internal/cron` (lo manda el Cloudflare Worker). */
@@ -72,6 +81,9 @@ export function createApp({
   files,
   privacy,
   platform,
+  demoInvites,
+  demoChat,
+  requireSignupInvite = true,
   platformAdmins = [],
   cronSecret,
   drainQueue,
@@ -154,8 +166,24 @@ export function createApp({
       requireAuth,
       membershipsOf: (userId) => businesses.membershipsOf(userId),
       isPlatformAdmin,
+      ...(requireSignupInvite && {
+        checkSignup: async (req, input) => {
+          if (
+            input.invitationToken &&
+            (await businesses.isInvitationPending(input.invitationToken))
+          )
+            return;
+          await demoInvites.check(limitStore, {
+            code: input.inviteCode,
+            kind: 'signup',
+            who: byIp(req),
+            consume: true,
+          });
+        },
+      }),
     }),
   );
+  api.use('/demo', demoRoutes({ demoInvites, demoChat }));
   api.use('/platform', platformRoutes({ platform, requireAuth, isPlatformAdmin }));
   api.use(
     receiptRoutes({

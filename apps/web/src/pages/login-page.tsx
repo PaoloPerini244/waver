@@ -1,11 +1,4 @@
-import {
-  demoPassword,
-  demoUsers,
-  emailSchema,
-  type LoginInput,
-  type Me,
-  type MfaMethod,
-} from '@waver/shared';
+import { emailSchema, type LoginInput, type Me, type MfaMethod } from '@waver/shared';
 import { Alert, Button, Flex, Form, Input, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -51,31 +44,11 @@ export function LoginPage() {
       title="Entrar"
       footer={
         <>
-          ¿No tenés cuenta? <Link to={`/registro${location.search}`}>Creá una</Link>
+          ¿No tenés cuenta? <Link to={`/registro${location.search}`}>Creá una</Link> ·{' '}
+          <Link to="/">Ver la demo</Link>
         </>
       }
     >
-      {import.meta.env.VITE_DEMO === 'true' && (
-        <Alert
-          type="info"
-          style={{ marginBottom: 16 }}
-          title="Demo: entrá con un usuario de prueba"
-          description={
-            <Flex gap={8} wrap>
-              {demoUsers.map((user) => (
-                <Button
-                  key={user.email}
-                  size="small"
-                  loading={login.isPending && login.variables.email === user.email}
-                  onClick={() => onFinish({ email: user.email, password: demoPassword })}
-                >
-                  {user.role}
-                </Button>
-              ))}
-            </Flex>
-          }
-        />
-      )}
       <Form form={form} layout="vertical" onFinish={onFinish} requiredMark={false}>
         <Form.Item name="email" label="Mail" rules={[zodRule(emailSchema)]}>
           <Input type="email" autoComplete="email" />

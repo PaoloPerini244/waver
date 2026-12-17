@@ -1,0 +1,85 @@
+name: Bot eval
+
+# Caja negra del bot (`bot:eval`, copiada de Fasttrack). local: el bot con Gemini de verdad contra un
+# Postgres de servicio (secreto GEMINI_API_KEY). remote: la demo publicada de punta a punta (Worker,
+# Render, base e IA, secreto DEMO_CODE); despierta a Render antes de medir. Solo a mano (gasta cuota
+# de Gemini). Falla si no pasan todos los casos o el p95 supera 5 s; el informe queda como artefacto.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Destino
+        type: choice
+        options: [local, remote]
+        default: local
+      model:
+        description: Modelo (solo local)
+        default: gemini-3.5-flash-lite
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: turnok
+          POSTGRES_PASSWORD: turnok
+          POSTGRES_DB: turnok_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U turnok"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MIGRATION_DATABASE_URL: postgresql://turnok:turnok@localhost:5432/turnok_test
+      DATABASE_URL: postgresql://turnok_api:turnok_api@localhost:5432/turnok_test
+      DATABASE_URL_DIRECT: postgresql://turnok_api:turnok_api@localhost:5432/turnok_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Base de prueba
+        if: inputs.target == 'local'
+        run: |
+          pnpm db:migrate
+          psql "$MIGRATION_DATABASE_URL" -c "alter role turnok_api password 'turnok_api'"
+      - name: Despertar Render (remoto)
+        if: inputs.target == 'remote'
+        run: |
+          for i in $(seq 1 12); do
+            curl -fsS -o /dev/null https://waver.paoloperini.dev/api/v1/health/ready && exit 0
+            sleep 10
+          done
+          exit 1
+      - name: Eval ${{ inputs.target }}
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # La demo publicada es con invitación (demo:invite): un código del bot con mensajes de sobra.
+          DEMO_CODE: ${{ secrets.DEMO_CODE }}
+          # Los inputs van por env, no dentro del script (inyección de shell).
+          TARGET: ${{ inputs.target }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          if [ "$TARGET" = local ]; then
+            pnpm --filter @waver/api bot:eval --target local --model "$MODEL"
+          else
+            pnpm --filter @waver/api bot:eval --target remote
+          fi
+      - name: Informe
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: bot-eval-${{ inputs.target }}
+          path: apps/api/eval-results/
+          if-no-files-found: ignore

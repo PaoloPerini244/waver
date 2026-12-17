@@ -32,6 +32,10 @@ export const registerInputSchema = z.object({
   name: nameSchema,
   email: emailSchema,
   password: passwordSchema,
+  /** Código de invitación para crear cuenta (`demo:invite --signup`). */
+  inviteCode: z.string().trim().max(64).optional(),
+  /** Quien viene de una invitación del equipo (`/invitacion?token=…`) no necesita código. */
+  invitationToken: z.string().trim().max(200).optional(),
 });
 export type RegisterInput = z.input<typeof registerInputSchema>;
 

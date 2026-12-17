@@ -1,6 +1,8 @@
 import { pino } from 'pino';
 import type { Kysely } from 'kysely';
 import { createApp } from '../../src/app.ts';
+import type { DemoChat } from '../../src/modules/demo/chat.ts';
+import { createDemoInvites } from '../../src/modules/demo/invites.ts';
 import { checkDatabase } from '../../src/db/database.ts';
 import type { Database } from '../../src/db/schema.ts';
 import { relaxedAuthLimits, type AuthLimits } from '../../src/modules/accounts/routes.ts';
@@ -26,6 +28,12 @@ export const cronSecret = 'c'.repeat(32);
 export const relaxedLimits = relaxedAuthLimits;
 
 /** La API entera con dependencias de prueba (mails en memoria, almacenamiento en memoria). */
+export interface DemoServices {
+  businesses: ReturnType<typeof createBusinessesService>;
+  catalog: ReturnType<typeof createCatalogService>;
+  bookings: ReturnType<typeof createBookingsService>;
+}
+
 export function buildTestApp(deps: {
   db: Kysely<Database>;
   queue: JobQueue;
@@ -38,6 +46,10 @@ export function buildTestApp(deps: {
   proxySecret?: string;
   /** Los tests del segundo factor lo prenden; el resto no lo activa en cada administrador. */
   requireAdminMfa?: boolean;
+  /** Crear cuenta pide código (apagado salvo en los tests de invitaciones). */
+  requireSignupInvite?: boolean;
+  /** El chat del bot; como función, con los servicios de la app (para reservar de verdad). */
+  demoChat?: DemoChat | ((services: DemoServices) => DemoChat);
   /** Mails del panel de la plataforma (`PLATFORM_ADMINS`). */
   platformAdmins?: string[];
 }) {
@@ -58,11 +70,16 @@ export function buildTestApp(deps: {
     storage: deps.storage,
     ...(deps.now && { now: deps.now }),
   });
+  const catalog = createCatalogService({ db });
+  const demoChat =
+    typeof deps.demoChat === 'function'
+      ? deps.demoChat({ businesses, catalog, bookings })
+      : deps.demoChat;
   const app = createApp({
     logger,
     accounts,
     businesses,
-    catalog: createCatalogService({ db }),
+    catalog,
     availability: createAvailabilityService({ db }),
     bookings,
     payments,
@@ -86,6 +103,9 @@ export function buildTestApp(deps: {
     requireAdminMfa: deps.requireAdminMfa ?? false,
     platform: createPlatformService({ db, logger }),
     platformAdmins: deps.platformAdmins ?? [],
+    demoInvites: createDemoInvites({ db }),
+    requireSignupInvite: deps.requireSignupInvite ?? false,
+    demoChat,
     checkDatabase: () => checkDatabase(db),
   });
   return {
