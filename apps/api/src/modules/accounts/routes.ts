@@ -23,6 +23,7 @@ import {
   type RequestHandler,
   type Response,
 } from 'express';
+import type { z } from 'zod';
 import { readCookie } from '../../http/cookies.ts';
 import { AppError } from '../../http/errors.ts';
 import {
@@ -110,6 +111,8 @@ export interface AccountRoutesDeps {
   membershipsOf: (userId: string) => Promise<Membership[]>;
   /** Está en `PLATFORM_ADMINS`: `/me` lo avisa y el segundo factor pasa a ser obligatorio. */
   isPlatformAdmin?: (email: string) => boolean;
+  /** Antes de crear la cuenta: exige la invitación (código o invitación del equipo). */
+  checkSignup?: (req: Request, input: z.output<typeof registerInputSchema>) => Promise<void>;
 }
 
 const appRequired = () =>
@@ -159,6 +162,7 @@ export function accountRoutes({
   requireAuth,
   membershipsOf,
   isPlatformAdmin = () => false,
+  checkSignup,
 }: AccountRoutesDeps): Router {
   const router = Router();
   const loginDelay = createFailureDelay(limits.loginDelay, limitStore);
@@ -208,6 +212,7 @@ export function accountRoutes({
     rateLimit('mailsPerAccount', limits.mailsPerAccount, byBodyEmail),
     async (req, res) => {
       const input = registerInputSchema.parse(req.body);
+      await checkSignup?.(req, input);
       const { wait } = await accounts.register(input);
       // Siempre igual: no revela si el mail ya tenía cuenta (el mail le avisa al dueño).
       res.cookie(signupCookie, wait, { ...cookieOptions, maxAge: SIGNUP_COOKIE_TTL_MS });

@@ -1,4 +1,5 @@
 import type { ColumnType, Generated } from 'kysely';
+import type { DemoInviteKind } from '@waver/shared';
 
 /**
  * Tipos de las tablas para Kysely. Se completa con cada migración
@@ -358,8 +359,21 @@ export interface RateLimitsTable {
   expires_at: Timestamp;
 }
 
+export interface DemoInvitesTable {
+  id: Generated<string>;
+  code_hash: string;
+  kind: DemoInviteKind;
+  label: string;
+  expires_at: Timestamp;
+  max_uses: number;
+  used: Generated<number>;
+  revoked_at: Timestamp | null;
+  created_at: DefaultTimestamp;
+}
+
 export interface Database {
   rate_limits: RateLimitsTable;
+  demo_invites: DemoInvitesTable;
   users: UsersTable;
   sessions: SessionsTable;
   email_tokens: EmailTokensTable;

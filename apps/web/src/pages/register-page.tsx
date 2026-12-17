@@ -21,8 +21,12 @@ export function RegisterPage() {
     if (confirmed) void navigate(safeNext(params.get('next')));
   }, [confirmed, navigate, params]);
 
+  // Quien viene de una invitación del equipo no necesita código: la API comprueba el token.
+  const invitationToken = teamInvitationToken(params.get('next'));
   const onFinish = (values: RegisterInput) => {
-    register.mutate(values, { onError: (error) => showFieldErrors(form, error) });
+    register.mutate(invitationToken ? { ...values, invitationToken } : values, {
+      onError: (error) => showFieldErrors(form, error),
+    });
   };
   const generalError = register.error && fieldErrorsOf(register.error).length === 0;
 
@@ -56,6 +60,16 @@ export function RegisterPage() {
         <Form.Item name="email" label="Mail" rules={[zodRule(emailSchema)]}>
           <Input type="email" autoComplete="email" />
         </Form.Item>
+        {!invitationToken && (
+          <Form.Item
+            name="inviteCode"
+            label="Código de invitación"
+            extra="Crear cuenta es con invitación: pedime un código. Para mirar, usá la demo."
+            rules={[{ required: true, whitespace: true, message: 'Ingresá tu código' }]}
+          >
+            <Input placeholder="WV-XXXX-XXXX-XXXX" autoComplete="off" />
+          </Form.Item>
+        )}
         <Form.Item
           name="password"
           label="Contraseña"
@@ -78,4 +92,10 @@ export function RegisterPage() {
       </Form>
     </AuthCard>
   );
+}
+
+/** Token de `/invitacion?token=…` si el `next` viene de ahí. */
+function teamInvitationToken(next: string | null): string | undefined {
+  if (!next?.startsWith('/invitacion?')) return undefined;
+  return new URLSearchParams(next.slice('/invitacion?'.length)).get('token') ?? undefined;
 }

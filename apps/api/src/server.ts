@@ -1,3 +1,4 @@
+import { createDemoInvites } from './modules/demo/invites.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { checkDatabase, createDatabase } from './db/database.ts';
@@ -108,6 +109,7 @@ const app = createApp({
   files: createFilesCleanup({ db, logger, storage }),
   privacy: createPrivacyService({ db, logger, storage }),
   platform: createPlatformService({ db, logger, version: process.env.RENDER_GIT_COMMIT }),
+  demoInvites: createDemoInvites({ db }),
   platformAdmins: config.PLATFORM_ADMINS,
   cronSecret: config.CRON_SECRET,
   drainQueue: () => queue.drain(),

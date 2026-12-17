@@ -1,6 +1,7 @@
 import { pino } from 'pino';
 import type { Kysely } from 'kysely';
 import { createApp } from '../../src/app.ts';
+import { createDemoInvites } from '../../src/modules/demo/invites.ts';
 import { checkDatabase } from '../../src/db/database.ts';
 import type { Database } from '../../src/db/schema.ts';
 import { relaxedAuthLimits, type AuthLimits } from '../../src/modules/accounts/routes.ts';
@@ -38,6 +39,8 @@ export function buildTestApp(deps: {
   proxySecret?: string;
   /** Los tests del segundo factor lo prenden; el resto no lo activa en cada administrador. */
   requireAdminMfa?: boolean;
+  /** Crear cuenta pide código (apagado salvo en los tests de invitaciones). */
+  requireSignupInvite?: boolean;
   /** Mails del panel de la plataforma (`PLATFORM_ADMINS`). */
   platformAdmins?: string[];
 }) {
@@ -86,6 +89,8 @@ export function buildTestApp(deps: {
     requireAdminMfa: deps.requireAdminMfa ?? false,
     platform: createPlatformService({ db, logger }),
     platformAdmins: deps.platformAdmins ?? [],
+    demoInvites: createDemoInvites({ db }),
+    requireSignupInvite: deps.requireSignupInvite ?? false,
     checkDatabase: () => checkDatabase(db),
   });
   return {

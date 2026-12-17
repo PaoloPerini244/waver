@@ -11,6 +11,7 @@ import type { CatalogService } from './modules/catalog/service.ts';
 import type { PrivacyService } from './modules/privacy/service.ts';
 import type { PlatformService } from './modules/platform/service.ts';
 import type { FilesCleanup } from './modules/files/cleanup.ts';
+import type { DemoInvites } from './modules/demo/invites.ts';
 import type { PaymentsService } from './modules/payments/service.ts';
 
 // Estos tests no tocan las cuentas ni los negocios.
@@ -28,6 +29,7 @@ const noAccounts = {
     purgeOldReceipts: () => Promise.resolve(0),
   } as unknown as PaymentsService,
   files: { purgeOrphans: () => Promise.resolve(0) } as FilesCleanup,
+  demoInvites: {} as DemoInvites,
   privacy: {} as PrivacyService,
   platform: {
     record: () => Promise.resolve(),

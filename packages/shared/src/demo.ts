@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * Demo pública (🚀 Deploy › Demo pública): usuarios de prueba que se muestran en el login y en el
  * README. Los carga `pnpm db:seed` y se reinician cada noche. Sus mails no salen (van al log).
@@ -26,3 +28,27 @@ export const demoCustomer = {
 } as const;
 /** Cuenta del cliente de la demo de antes (hasta el Hito 31): el seed la borra. */
 export const legacyDemoCustomerEmail = 'cliente@demo.turnok';
+
+/**
+ * Invitaciones (portada con permiso): el bot de `/probar` y crear cuenta piden un código que da el
+ * dueño del portafolio (`pnpm --filter @waver/api demo:invite`). La demo sin bot sigue abierta.
+ */
+export const demoInviteKinds = ['bot', 'signup'] as const;
+export type DemoInviteKind = (typeof demoInviteKinds)[number];
+
+/** Forma guardada del código: mayúsculas, sin espacios ni guiones (`WV-AB12-…` = `WVAB12…`). */
+export function normalizeDemoCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export const demoAccessRequestSchema = z.object({ code: z.string().trim().min(1).max(64) });
+export type DemoAccessRequest = z.infer<typeof demoAccessRequestSchema>;
+
+export const demoAccessResponseSchema = z.object({
+  /** A quién se le dio el código (para saludar). */
+  label: z.string(),
+  expiresAt: z.string(),
+  /** Mensajes al bot que le quedan. */
+  remaining: z.number().int(),
+});
+export type DemoAccessResponse = z.infer<typeof demoAccessResponseSchema>;

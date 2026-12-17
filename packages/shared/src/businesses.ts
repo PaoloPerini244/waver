@@ -28,6 +28,7 @@ export const reservedSlugs = [
   'terminos',
   'privacidad',
   'plataforma',
+  'probar',
   'static',
   'assets',
   'public',
