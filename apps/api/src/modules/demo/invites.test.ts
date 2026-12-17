@@ -13,6 +13,7 @@ import type { Database } from '../../db/schema.ts';
 
 const now = new Date('2026-12-17T12:00:00Z');
 const valid: DemoInviteRow = {
+  id: '00000000-0000-4000-8000-000000000001',
   label: 'Empresa X',
   expires_at: new Date('2026-12-20T12:00:00Z'),
   max_uses: 3,

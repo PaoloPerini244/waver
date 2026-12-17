@@ -1,3 +1,7 @@
+import { createDemoBotData } from './modules/bot/demo-data.ts';
+import { createFakeLlm } from './modules/bot/fake-llm.ts';
+import { createGeminiLlm } from './modules/bot/gemini-llm.ts';
+import { createDemoChat } from './modules/demo/chat.ts';
 import { createDemoInvites } from './modules/demo/invites.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
@@ -96,6 +100,24 @@ for (const [name, handler] of Object.entries({
 // Lo que quedó pendiente de la corrida anterior sale al arrancar.
 void queue.drain();
 
+const llm = config.GEMINI_API_KEY
+  ? createGeminiLlm(config.GEMINI_API_KEY)
+  : config.BOT_FAKE_LLM
+    ? createFakeLlm()
+    : undefined;
+if (!llm) logger.warn('Sin GEMINI_API_KEY: el bot de /probar responde 503');
+const demoChat =
+  llm &&
+  createDemoChat({
+    db,
+    llm,
+    model: config.BOT_MODEL,
+    data: createDemoBotData({ businesses, catalog, bookings }),
+    budgetUsd: config.BOT_DAILY_BUDGET_USD,
+    maxPerSession: config.BOT_MAX_PER_SESSION,
+    logger,
+  });
+
 const app = createApp({
   logger,
   limitStore: createPgLimitStore(db),
@@ -110,6 +132,7 @@ const app = createApp({
   privacy: createPrivacyService({ db, logger, storage }),
   platform: createPlatformService({ db, logger, version: process.env.RENDER_GIT_COMMIT }),
   demoInvites: createDemoInvites({ db }),
+  demoChat,
   platformAdmins: config.PLATFORM_ADMINS,
   cronSecret: config.CRON_SECRET,
   drainQueue: () => queue.drain(),

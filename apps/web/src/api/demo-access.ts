@@ -1,4 +1,11 @@
-import { demoAccessResponseSchema, type DemoAccessResponse } from '@waver/shared';
+import {
+  DEMO_CODE_HEADER,
+  demoAccessResponseSchema,
+  demoChatResponseSchema,
+  type DemoAccessResponse,
+  type DemoChatRequest,
+  type DemoChatResponse,
+} from '@waver/shared';
 import { ApiError, apiRequest } from './client.ts';
 
 // Bot con permiso: el código de invitación vive en `localStorage` (y en memoria si el navegador no
@@ -33,5 +40,15 @@ export function checkDemoCode(code: string): Promise<DemoAccessResponse> {
     method: 'POST',
     body: { code },
     schema: demoAccessResponseSchema,
+  });
+}
+
+/** Un mensaje al bot: gasta uno de la invitación (va el código en `X-Demo-Code`). */
+export function sendDemoChat(code: string, body: DemoChatRequest): Promise<DemoChatResponse> {
+  return apiRequest('/demo/chat', {
+    method: 'POST',
+    body,
+    schema: demoChatResponseSchema,
+    headers: { [DEMO_CODE_HEADER]: code },
   });
 }

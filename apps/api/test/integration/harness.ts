@@ -1,6 +1,7 @@
 import { pino } from 'pino';
 import type { Kysely } from 'kysely';
 import { createApp } from '../../src/app.ts';
+import type { DemoChat } from '../../src/modules/demo/chat.ts';
 import { createDemoInvites } from '../../src/modules/demo/invites.ts';
 import { checkDatabase } from '../../src/db/database.ts';
 import type { Database } from '../../src/db/schema.ts';
@@ -41,6 +42,7 @@ export function buildTestApp(deps: {
   requireAdminMfa?: boolean;
   /** Crear cuenta pide código (apagado salvo en los tests de invitaciones). */
   requireSignupInvite?: boolean;
+  demoChat?: DemoChat;
   /** Mails del panel de la plataforma (`PLATFORM_ADMINS`). */
   platformAdmins?: string[];
 }) {
@@ -91,6 +93,7 @@ export function buildTestApp(deps: {
     platformAdmins: deps.platformAdmins ?? [],
     demoInvites: createDemoInvites({ db }),
     requireSignupInvite: deps.requireSignupInvite ?? false,
+    demoChat: deps.demoChat,
     checkDatabase: () => checkDatabase(db),
   });
   return {

@@ -19,6 +19,7 @@ import type { BusinessesService } from './modules/businesses/service.ts';
 import type { CatalogService } from './modules/catalog/service.ts';
 import { cronRoutes } from './modules/cron/routes.ts';
 import type { DemoInvites } from './modules/demo/invites.ts';
+import type { DemoChat } from './modules/demo/chat.ts';
 import { demoRoutes } from './modules/demo/routes.ts';
 import type { FilesCleanup } from './modules/files/cleanup.ts';
 import { healthRoutes, type HealthDeps } from './modules/health/routes.ts';
@@ -41,6 +42,8 @@ export interface AppDeps extends HealthDeps {
   platform: PlatformService;
   /** Códigos de invitación de la portada (bot de `/probar` y crear cuenta). */
   demoInvites: DemoInvites;
+  /** Bot de `/probar`; sin IA configurada, `POST /demo/chat` responde 503. */
+  demoChat?: DemoChat | undefined;
   /** Crear cuenta pide código o invitación del equipo. Solo los tests lo apagan. */
   requireSignupInvite?: boolean;
   /** Mails de `PLATFORM_ADMINS` (en minúsculas): los únicos que ven `/platform/*`. */
@@ -79,6 +82,7 @@ export function createApp({
   privacy,
   platform,
   demoInvites,
+  demoChat,
   requireSignupInvite = true,
   platformAdmins = [],
   cronSecret,
@@ -179,7 +183,7 @@ export function createApp({
       }),
     }),
   );
-  api.use('/demo', demoRoutes({ demoInvites }));
+  api.use('/demo', demoRoutes({ demoInvites, demoChat }));
   api.use('/platform', platformRoutes({ platform, requireAuth, isPlatformAdmin }));
   api.use(
     receiptRoutes({

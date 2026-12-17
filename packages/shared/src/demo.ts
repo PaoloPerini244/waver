@@ -52,3 +52,25 @@ export const demoAccessResponseSchema = z.object({
   remaining: z.number().int(),
 });
 export type DemoAccessResponse = z.infer<typeof demoAccessResponseSchema>;
+
+/** Cabecera con el código de invitación en cada mensaje al bot (`POST /demo/chat`). */
+export const DEMO_CODE_HEADER = 'X-Demo-Code';
+
+/** Un mensaje al bot de `/probar`: la pestaña (sessionStorage) y el texto. */
+export const demoChatRequestSchema = z.object({
+  sessionId: z.uuid(),
+  text: z.string().trim().min(1).max(1000),
+});
+export type DemoChatRequest = z.infer<typeof demoChatRequestSchema>;
+
+export const botButtonSchema = z.object({ id: z.string(), title: z.string() });
+
+export const demoChatResponseSchema = z.object({
+  reply: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('text'), body: z.string() }),
+    z.object({ kind: z.literal('buttons'), body: z.string(), buttons: z.array(botButtonSchema) }),
+  ]),
+  /** Mensajes que le quedan a esta conversación. */
+  remaining: z.number().int(),
+});
+export type DemoChatResponse = z.infer<typeof demoChatResponseSchema>;

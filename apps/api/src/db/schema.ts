@@ -371,9 +371,45 @@ export interface DemoInvitesTable {
   created_at: DefaultTimestamp;
 }
 
+export interface BotSessionsTable {
+  id: string;
+  invite_id: string | null;
+  created_at: DefaultTimestamp;
+}
+
+export interface BotMessagesTable {
+  id: Generated<string>;
+  session_id: string;
+  direction: 'in' | 'out';
+  body: string;
+  /** jsonb: botones de la respuesta (`[{ id, title }]`). */
+  buttons: ColumnType<unknown, string | null | undefined, string | null>;
+  /** jsonb: pasos de la respuesta del bot (`TraceStep[]`). */
+  trace: ColumnType<unknown, string | null | undefined, string | null>;
+  created_at: DefaultTimestamp;
+}
+
+export interface LlmUsageTable {
+  id: Generated<string>;
+  session_id: string | null;
+  message_id: string | null;
+  model: string;
+  rounds: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  /** `numeric`: pg lo devuelve como texto. */
+  cost_usd: ColumnType<string, string, string>;
+  ms: number;
+  created_at: DefaultTimestamp;
+}
+
 export interface Database {
   rate_limits: RateLimitsTable;
   demo_invites: DemoInvitesTable;
+  bot_sessions: BotSessionsTable;
+  bot_messages: BotMessagesTable;
+  llm_usage: LlmUsageTable;
   users: UsersTable;
   sessions: SessionsTable;
   email_tokens: EmailTokensTable;

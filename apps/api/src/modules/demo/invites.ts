@@ -25,6 +25,7 @@ export function hashDemoCode(code: string): string {
 export const DEMO_CODE_FAILS = { limit: 20, windowMs: 60 * 60_000 };
 
 export interface DemoInviteRow {
+  id: string;
   label: string;
   expires_at: Date;
   max_uses: number;
@@ -70,7 +71,7 @@ export function createDemoInvites({
   db: Kysely<Database>;
   now?: () => Date;
 }) {
-  const columns = ['label', 'expires_at', 'max_uses', 'used', 'revoked_at'] as const;
+  const columns = ['id', 'label', 'expires_at', 'max_uses', 'used', 'revoked_at'] as const;
   return {
     /**
      * Comprueba el código (y, con `consume`, descuenta un uso). Un código del bot no sirve para
@@ -79,7 +80,7 @@ export function createDemoInvites({
     async check(
       store: LimitStore,
       { code, kind, who, consume = false }: CheckInviteInput,
-    ): Promise<DemoAccessResponse> {
+    ): Promise<DemoAccessResponse & { inviteId: string }> {
       if (!code?.trim()) {
         throw new AppError(401, 'DEMO_CODE_REQUIRED', 'Hace falta un código de invitación');
       }
@@ -122,6 +123,7 @@ export function createDemoInvites({
         label: ok.label,
         expiresAt: ok.expires_at.toISOString(),
         remaining: ok.max_uses - ok.used,
+        inviteId: ok.id,
       };
     },
   };
