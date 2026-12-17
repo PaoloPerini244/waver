@@ -60,3 +60,10 @@ services:
         value: turnok-private
       - key: S3_PUBLIC_BASE_URL
         value: https://br-soft-cloud-bcxfs8ax.storage.c-16.us-east-1.aws.neon.tech/turnok-public
+      # Bot de /probar: sin GEMINI_API_KEY el chat responde 503 (la demo sin bot sigue andando).
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BOT_MODEL
+        value: gemini-3.5-flash-lite
+      - key: BOT_DAILY_BUDGET_USD
+        value: '1'

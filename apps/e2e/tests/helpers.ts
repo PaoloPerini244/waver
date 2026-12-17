@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import pg from 'pg';
 
@@ -255,4 +255,28 @@ export async function login(page: Page, email: string) {
     await page.getByLabel('Código de la app').fill(await totpCode(secret));
     await page.getByRole('button', { name: 'Verificar' }).click();
   }
+}
+
+/**
+ * Invitación del bot para `/probar`, cargada directo en la base temporal (lo mismo que
+ * `demo:invite`): se guarda el hash del código normalizado, como en `@waver/shared`.
+ */
+export async function botInvite(label = 'E2E') {
+  const chars = randomUUID().replace(/-/g, '').toUpperCase().slice(0, 12);
+  const code = `WV-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8)}`;
+  const hash = createHash('sha256')
+    .update(code.replace(/[^A-Z0-9]/g, ''))
+    .digest('hex');
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    await client.query(
+      `insert into demo_invites (code_hash, kind, label, expires_at, max_uses)
+       values ($1, 'bot', $2, now() + interval '1 day', 20)`,
+      [hash, label],
+    );
+  } finally {
+    await client.end();
+  }
+  return code;
 }
