@@ -388,6 +388,12 @@ export interface BotProposalsTable {
   starts_at: Date;
   /** El turno reservado con «Sí, reservar». */
   booking_id: string | null;
+  /** Cambio propuesto con `cambiar_turno`, hasta el botón «Sí, cambiar». */
+  change_starts_at: Date | null;
+  change_resource_id: string | null;
+  /** Lo último que hizo el chat con el turno (resaltado en «Lo que ve el negocio»). */
+  action: 'booked' | 'cancelled' | 'rescheduled' | null;
+  acted_at: Date | null;
   created_at: DefaultTimestamp;
 }
 

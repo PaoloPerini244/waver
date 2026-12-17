@@ -44,6 +44,14 @@ export async function up(db: Kysely<unknown>): Promise<void> {
     .addColumn('resource_id', 'uuid', (c) => c.notNull())
     .addColumn('starts_at', 'timestamptz', (c) => c.notNull())
     .addColumn('booking_id', 'uuid', (c) => c.references('bookings.id').onDelete('set null'))
+    // Cambio propuesto con `cambiar_turno` (se aplica con el botón «Sí, cambiar»).
+    .addColumn('change_starts_at', 'timestamptz')
+    .addColumn('change_resource_id', 'uuid')
+    // Lo último que hizo el chat con el turno, para resaltarlo en «Lo que ve el negocio».
+    .addColumn('action', 'text', (c) =>
+      c.check(sql`action in ('booked', 'cancelled', 'rescheduled')`),
+    )
+    .addColumn('acted_at', 'timestamptz')
     .addColumn('created_at', 'timestamptz', (c) => c.notNull().defaultTo(sql`now()`))
     .addPrimaryKeyConstraint('bot_proposals_pkey', ['session_id', 'n'])
     .execute();

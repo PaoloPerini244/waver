@@ -54,7 +54,23 @@ const llm: LlmClient = {
       }
       return Promise.resolve(reply([{ type: 'text', text: 'Algo falló' }], 'end_turn'));
     }
-    const email = /mail (\S+)/.exec(typeof last === 'string' ? last : '')?.[1] ?? '';
+    const text = typeof last === 'string' ? last : '';
+    // «cancelá el N» y «cambiá el N» (a `target`) proponen; el botón decide.
+    const cancel = /cancelá el (\d+)/.exec(text);
+    if (cancel) {
+      const input = { turno: Number(cancel[1]) };
+      return Promise.resolve(
+        reply([{ type: 'tool_use', id: 'tu_3', name: 'cancelar_turno', input }], 'tool_use'),
+      );
+    }
+    const change = /cambiá el (\d+)/.exec(text);
+    if (change) {
+      const input = { turno: Number(change[1]), ...target };
+      return Promise.resolve(
+        reply([{ type: 'tool_use', id: 'tu_4', name: 'cambiar_turno', input }], 'tool_use'),
+      );
+    }
+    const email = /mail (\S+)/.exec(text)?.[1] ?? '';
     const input = {
       nombre: 'Lucía Pérez',
       mail: email,
@@ -252,5 +268,105 @@ describe('reservar por el bot', () => {
       .get('/api/v1/demo/business-view')
       .query({ sessionId })
       .expect((res) => expect(res.status).toBeGreaterThanOrEqual(400));
+  });
+});
+
+describe('cancelar y cambiar por el bot', () => {
+  /** Horarios libres de un día, y `target` apuntando al que se elija. */
+  async function freeSlots(daysAhead: number) {
+    const day = new Date(Date.now() + daysAhead * 86_400_000).toISOString().slice(0, 10);
+    const free = await request(app)
+      .get(`/api/v1/public/businesses/${slug}/availability`)
+      .query({ serviceId, from: day, to: day })
+      .expect(200);
+    return (free.body.slots as { startsAt: string }[]).map((s) => s.startsAt);
+  }
+  function aim(startsAt: string) {
+    const at = new Date(startsAt);
+    target.dia = at.toLocaleDateString('en-CA', { timeZone: TZ });
+    target.hora = at.toLocaleTimeString('es-AR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+      timeZone: TZ,
+    });
+  }
+  async function mine(sessionId: string) {
+    const view = await request(app)
+      .get('/api/v1/demo/business-view')
+      .set(DEMO_CODE_HEADER, code)
+      .query({ sessionId })
+      .expect(200);
+    return (view.body.bookings as { chatTurn: number | null }[]).filter((b) => b.chatTurn);
+  }
+
+  it('cambia y cancela con botón solo los turnos de la conversación, con las reglas del enlace', async () => {
+    const [first = '', second = ''] = await freeSlots(4);
+    expect(second).not.toBe('');
+    const sessionId = randomUUID();
+    const email = `cambia-${run}@example.com`;
+    aim(first);
+    await chat(sessionId, { text: `Mis datos: mail ${email}` });
+    await chat(sessionId, { choice: 'reservar:1' });
+    expect(await mine(sessionId)).toEqual([
+      expect.objectContaining({ startsAt: first, chatAction: 'BOOKED', chatLatest: true }),
+    ]);
+
+    // Otra conversación no ve ni toca el turno (ni con el botón ni por el modelo).
+    const intruder = randomUUID();
+    const foreign = await chat(intruder, { choice: 'cancelar:1' });
+    expect(foreign.body.reply.body).toMatch(/No encuentro ese turno/);
+    const byText = await chat(intruder, { text: 'cancelá el 1' });
+    expect(byText.body.reply.kind).toBe('text');
+    expect(await mine(intruder)).toEqual([]);
+    expect(await mine(sessionId)).toEqual([
+      expect.objectContaining({ startsAt: first, status: 'CONFIRMED' }),
+    ]);
+
+    // Cambiar: el texto propone, el botón lo pasa y avisa por mail.
+    aim(second);
+    const proposed = await chat(sessionId, { text: 'cambiá el 1' });
+    expect(proposed.body.reply).toMatchObject({
+      kind: 'buttons',
+      buttons: [{ id: 'cambiar:1' }, { id: 'mantener:1' }],
+    });
+    expect(await mine(sessionId)).toEqual([expect.objectContaining({ startsAt: first })]);
+    const moved = await chat(sessionId, { choice: 'cambiar:1' });
+    expect(moved.body.reply.body).toMatch(/Pasé el turno 1/);
+    expect(await mine(sessionId)).toEqual([
+      expect.objectContaining({
+        startsAt: second,
+        status: 'CONFIRMED',
+        chatAction: 'RESCHEDULED',
+        chatLatest: true,
+      }),
+    ]);
+    await queue.drain();
+    expect(mails.sent.filter((m) => m.to === email).length).toBeGreaterThanOrEqual(2);
+
+    // Anticipación: dentro del plazo para cancelar, el cliente ya no lo cambia.
+    await owner.patch(`${base}/settings`).send({ cancelMinHours: 720 }).expect(200);
+    try {
+      aim(first);
+      await chat(sessionId, { text: 'cambiá el 1' });
+      const late = await chat(sessionId, { choice: 'cambiar:1' });
+      expect(late.body.reply.body).toMatch(/ya no se puede cambiar/);
+      expect(await mine(sessionId)).toEqual([expect.objectContaining({ startsAt: second })]);
+    } finally {
+      await owner.patch(`${base}/settings`).send({ cancelMinHours: 0 }).expect(200);
+    }
+
+    // Cancelar: «No, mantenerlo» no toca nada; «Sí, cancelar» lo cancela.
+    await chat(sessionId, { text: 'cancelá el 1' });
+    await chat(sessionId, { choice: 'mantener:1' });
+    expect(await mine(sessionId)).toEqual([expect.objectContaining({ status: 'CONFIRMED' })]);
+    const cancelled = await chat(sessionId, { choice: 'cancelar:1' });
+    expect(cancelled.body.reply.body).toMatch(/cancelé el turno 1/);
+    expect(await mine(sessionId)).toEqual([
+      expect.objectContaining({ status: 'CANCELLED', chatAction: 'CANCELLED', chatLatest: true }),
+    ]);
+    // Un turno cancelado ya no se vuelve a cancelar.
+    const again = await chat(sessionId, { choice: 'cancelar:1' });
+    expect(again.body.reply.body).not.toMatch(/cancelé/);
   });
 });

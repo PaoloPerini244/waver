@@ -4,9 +4,9 @@ import {
   type DemoChatRequest,
   type DemoChatResponse,
 } from '@waver/shared';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Updateable } from 'kysely';
 import type { Logger } from 'pino';
-import type { Database } from '../../db/schema.ts';
+import type { BotProposalsTable, Database } from '../../db/schema.ts';
 import {
   respond,
   type BotCustomer,
@@ -45,10 +45,25 @@ export const LLM_DOWN_REPLY =
 export type DemoChat = ReturnType<typeof createDemoChat>;
 
 /** Lo que el botón «dijo» por el visitante (queda en el historial). */
-const BUTTON_TEXT: Record<string, string> = { reservar: 'Sí, reservar', no: 'No' };
+const BUTTON_TEXT: Record<string, string> = {
+  reservar: 'Sí, reservar',
+  cancelar: 'Sí, cancelar',
+  cambiar: 'Sí, cambiar',
+  mantener: 'No, mantenerlo',
+  no: 'No',
+};
 
 /** Estado de la conversación en la base: datos del cliente y turnos propuestos. */
 export function botSession(db: Kysely<Database>, id: string): BotSession {
+  const mark = async (n: number, values: Updateable<BotProposalsTable>) => {
+    const acted = 'action' in values ? { acted_at: sql<Date>`clock_timestamp()` } : {};
+    await db
+      .updateTable('bot_proposals')
+      .set({ ...values, ...acted })
+      .where('session_id', '=', id)
+      .where('n', '=', n)
+      .execute();
+  };
   return {
     id,
     async customer() {
@@ -90,7 +105,14 @@ export function botSession(db: Kysely<Database>, id: string): BotSession {
     async proposal(n) {
       const row = await db
         .selectFrom('bot_proposals')
-        .select(['service_id', 'resource_id', 'starts_at', 'booking_id'])
+        .select([
+          'service_id',
+          'resource_id',
+          'starts_at',
+          'booking_id',
+          'change_starts_at',
+          'change_resource_id',
+        ])
         .where('session_id', '=', id)
         .where('n', '=', n)
         .executeTakeFirst();
@@ -100,17 +122,38 @@ export function botSession(db: Kysely<Database>, id: string): BotSession {
             resourceId: row.resource_id,
             startsAt: row.starts_at.toISOString(),
             bookingId: row.booking_id,
+            change:
+              row.change_starts_at && row.change_resource_id
+                ? {
+                    startsAt: row.change_starts_at.toISOString(),
+                    resourceId: row.change_resource_id,
+                  }
+                : null,
           }
         : null;
     },
-    async markBooked(n, bookingId) {
-      await db
-        .updateTable('bot_proposals')
-        .set({ booking_id: bookingId })
+    markBooked: (n, bookingId) => mark(n, { booking_id: bookingId, action: 'booked' }),
+    async booked() {
+      const rows = await db
+        .selectFrom('bot_proposals')
+        .select(['n', 'booking_id'])
         .where('session_id', '=', id)
-        .where('n', '=', n)
+        .where('booking_id', 'is not', null)
+        .orderBy('n')
         .execute();
+      return rows.map((r) => ({ n: r.n, bookingId: r.booking_id as string }));
     },
+    proposeChange: (n, to) =>
+      mark(n, { change_starts_at: new Date(to.startsAt), change_resource_id: to.resourceId }),
+    markChanged: (n, to) =>
+      mark(n, {
+        starts_at: new Date(to.startsAt),
+        resource_id: to.resourceId,
+        change_starts_at: null,
+        change_resource_id: null,
+        action: 'rescheduled',
+      }),
+    markCancelled: (n) => mark(n, { action: 'cancelled' }),
   };
 }
 
@@ -150,6 +193,10 @@ export function createDemoChat(deps: DemoChatDeps) {
           'r.name as resource',
           'c.name as customer',
           'p.n',
+          'p.action',
+          sql<boolean>`p.acted_at is not null and p.acted_at = max(p.acted_at) over ()`.as(
+            'latest',
+          ),
         ])
         .where('biz.slug', '=', slug)
         .where(
@@ -171,6 +218,8 @@ export function createDemoChat(deps: DemoChatDeps) {
           customer: shortName(r.customer ?? 'Cliente'),
           status: r.status.toUpperCase() as Uppercase<typeof r.status>,
           chatTurn: r.n,
+          chatAction: r.action ? (r.action.toUpperCase() as Uppercase<typeof r.action>) : null,
+          chatLatest: r.latest === true,
         })),
       };
     },

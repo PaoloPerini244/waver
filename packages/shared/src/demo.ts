@@ -57,8 +57,10 @@ export type DemoAccessResponse = z.infer<typeof demoAccessResponseSchema>;
 /** Cabecera con el código de invitación en cada mensaje al bot (`POST /demo/chat`). */
 export const DEMO_CODE_HEADER = 'X-Demo-Code';
 
-/** Botones del bot: los resuelve el backend sin la IA (`reservar:<turno>` o `no`). */
-export const botChoiceSchema = z.string().regex(/^(reservar:\d{1,3}|no)$/);
+/** Botones del bot: los resuelve el backend sin la IA (`<acción>:<turno>` o `no`). */
+export const botChoiceSchema = z
+  .string()
+  .regex(/^((reservar|cancelar|cambiar|mantener):\d{1,3}|no)$/);
 
 /** Un mensaje al bot de `/probar`: la pestaña (sessionStorage) y el texto o el botón tocado. */
 export const demoChatRequestSchema = z
@@ -100,6 +102,10 @@ export const demoBusinessViewSchema = z.object({
       status: bookingStatusSchema,
       /** Número del turno en esta conversación, si lo reservó el bot acá. */
       chatTurn: z.number().int().nullable(),
+      /** Lo último que hizo el chat con el turno (para resaltarlo). */
+      chatAction: z.enum(['BOOKED', 'CANCELLED', 'RESCHEDULED']).nullable(),
+      /** Es el último turno que tocó el chat. */
+      chatLatest: z.boolean(),
     }),
   ),
 });

@@ -29,7 +29,7 @@ function formatted(body: string): ReactNode {
 interface Message {
   from: 'bot' | 'me';
   body: string;
-  /** Botones de la respuesta («Sí, reservar» / «No»): los resuelve el backend sin la IA. */
+  /** Botones de la respuesta (reservar, cancelar, cambiar o no): los resuelve el backend sin la IA. */
   buttons?: { id: string; title: string }[];
 }
 

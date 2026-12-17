@@ -42,5 +42,9 @@ export function createDemoBotData({
       return catalog.publicCatalog((await business()).id);
     },
     availability: (query) => bookings.availability(slug, query),
+    // Por id: el bot solo los pide con los turnos que guardó su conversación.
+    booking: (id) => bookings.getById(id),
+    cancel: (id) => bookings.cancelById(id, 'Cancelado por el chat'),
+    reschedule: (id, to) => bookings.rescheduleById(id, to),
   };
 }

@@ -1,4 +1,9 @@
-import { availabilityQuerySchema, bookingCustomerSchema, type CreatedBooking } from '@waver/shared';
+import {
+  availabilityQuerySchema,
+  bookingCustomerSchema,
+  type Booking,
+  type CreatedBooking,
+} from '@waver/shared';
 import { AppError } from '../../http/errors.ts';
 import type { LlmClient, LlmMessage, LlmToolResultBlock } from './llm.ts';
 import { costUsd, SYSTEM_PROMPT, TOOLS } from './prompt.ts';
@@ -52,6 +57,12 @@ export interface BotData {
     },
     idempotencyKey: string,
   ): Promise<CreatedBooking & { replayed: boolean }>;
+  /** Turnos de esta conversación (por el id que guarda la sesión, nunca el modelo). */
+  booking(id: string): Promise<Booking>;
+  /** Cancela como el enlace del mail (`cancelByToken`): mismo aviso y «cancelado tarde». */
+  cancel(id: string): Promise<Booking>;
+  /** Cambia como el cliente: ventana de reserva, plazo para cancelar y doble turno. */
+  reschedule(id: string, to: { startsAt: string; resourceId: string }): Promise<Booking>;
 }
 
 /** Lo que guarda `guardar_mis_datos`: lo mismo que pide la reserva pública. */
@@ -65,6 +76,8 @@ export interface BotProposal {
   resourceId: string;
   startsAt: string;
   bookingId: string | null;
+  /** Cambio propuesto con `cambiar_turno`, hasta el botón «Sí, cambiar». */
+  change: { startsAt: string; resourceId: string } | null;
 }
 
 /**
@@ -76,9 +89,14 @@ export interface BotSession {
   customer(): Promise<BotCustomer | null>;
   saveCustomer(customer: BotCustomer): Promise<void>;
   /** Guarda la propuesta y devuelve su número en la conversación. */
-  propose(proposal: Omit<BotProposal, 'bookingId'>): Promise<number>;
+  propose(proposal: Omit<BotProposal, 'bookingId' | 'change'>): Promise<number>;
   proposal(n: number): Promise<BotProposal | null>;
   markBooked(n: number, bookingId: string): Promise<void>;
+  /** Los turnos reservados en esta conversación, por número. */
+  booked(): Promise<{ n: number; bookingId: string }[]>;
+  proposeChange(n: number, change: { startsAt: string; resourceId: string }): Promise<void>;
+  markChanged(n: number, to: { startsAt: string; resourceId: string }): Promise<void>;
+  markCancelled(n: number): Promise<void>;
 }
 
 export interface BotDeps {
@@ -100,7 +118,7 @@ export interface BotInput {
   /** Mensajes anteriores de la conversación, del más viejo al más nuevo (sin el actual). */
   history: BotTurn[];
   text: string;
-  /** Botón tocado (`reservar:<n>` o `no`): lo resuelve el backend sin la IA. */
+  /** Botón tocado (`reservar:<n>`, `cancelar:<n>`, `cambiar:<n>`, `mantener:<n>` o `no`). */
   choice?: string | undefined;
 }
 
@@ -218,6 +236,35 @@ export function slotsByDay(slots: { startsAt: string }[], timeZone: string) {
     days.set(date, times);
   }
   return [...days].map(([fecha, horarios]) => ({ fecha, dia: fmtDay(fecha), horarios }));
+}
+
+const STATUS_TEXT: Record<Booking['status'], string> = {
+  CONFIRMED: 'confirmado',
+  PENDING_PAYMENT: 'falta pagar la seña',
+  CANCELLED: 'cancelado',
+  EXPIRED: 'venció la seña',
+  COMPLETED: 'atendido',
+  NO_SHOW: 'no vino',
+};
+const ACTIVE: Booking['status'][] = ['CONFIRMED', 'PENDING_PAYMENT'];
+
+/** Un turno reservado en esta conversación y todavía activo (si no, error para el modelo). */
+async function myBooking({ data, session }: ToolContext, n: number) {
+  const proposal = n > 0 ? await session.proposal(n) : null;
+  if (!proposal?.bookingId) {
+    throw new BotToolError(
+      'turno',
+      'Ese número no es un turno reservado en esta conversación: usá mis_turnos. Los otros se manejan con el enlace del mail.',
+    );
+  }
+  const [booking, { timezone }] = await Promise.all([
+    data.booking(proposal.bookingId),
+    data.business(),
+  ]);
+  if (!ACTIVE.includes(booking.status)) {
+    throw new BotToolError('estado', `Ese turno ya está ${STATUS_TEXT[booking.status]}`);
+  }
+  return { n, booking, timezone };
 }
 
 // ── Herramientas: solo del negocio de la demo (`BotData`) y de esta conversación (`BotSession`) ──
@@ -403,34 +450,183 @@ async function runTool(
         nota: 'El cliente confirma con el botón; no digas que está reservado.',
       };
     }
+    case 'mis_turnos': {
+      const [{ timezone }, booked] = await Promise.all([data.business(), session.booked()]);
+      const turnos = await Promise.all(
+        booked.map(async ({ n, bookingId }) => {
+          const b = await data.booking(bookingId);
+          const at = new Date(b.startsAt);
+          return {
+            turno: n,
+            servicio: b.serviceName,
+            profesional: b.resourceName,
+            dia: fmtDate(at, timezone),
+            hora: fmtTime(at, timezone),
+            estado: STATUS_TEXT[b.status],
+          };
+        }),
+      );
+      return turnos.length
+        ? { turnos }
+        : {
+            turnos,
+            nota: 'No reservó turnos en esta conversación (los otros se manejan con el enlace del mail).',
+          };
+    }
+    case 'cancelar_turno': {
+      const { n, booking, timezone } = await myBooking(ctx, int('turno'));
+      const at = new Date(booking.startsAt);
+      ctx.confirmation = {
+        kind: 'buttons',
+        body: [
+          `Turno ${n}: *${booking.serviceName}* el ${fmtDate(at, timezone)} a las ${fmtTime(at, timezone)} con ${booking.resourceName}.`,
+          '¿Lo cancelo?',
+        ].join('\n'),
+        buttons: [
+          { id: `cancelar:${n}`, title: 'Sí, cancelar' },
+          { id: `mantener:${n}`, title: 'No, mantenerlo' },
+        ],
+      };
+      return {
+        propuesto: n,
+        nota: 'El cliente confirma con el botón; no digas que está cancelado.',
+      };
+    }
+    case 'cambiar_turno': {
+      const { n, booking, timezone } = await myBooking(ctx, int('turno'));
+      const date = str('dia');
+      const time = str('hora');
+      const query = availabilityQuerySchema.safeParse({
+        serviceId: booking.serviceId,
+        from: date,
+        to: date,
+      });
+      if (!query.success || !HHMM.test(time)) {
+        throw new BotToolError('horario', 'dia en AAAA-MM-DD y hora en HH:MM');
+      }
+      const { slots } = await data.availability(query.data);
+      const slot = slots.find((s) => {
+        const at = new Date(s.startsAt);
+        return localDate(at, timezone) === date && fmtTime(at, timezone) === time;
+      });
+      // Con el mismo profesional si está libre; si no, con otro que haga el servicio.
+      const resourceId = slot?.resourceIds.includes(booking.resourceId)
+        ? booking.resourceId
+        : slot?.resourceIds[0];
+      if (!slot || !resourceId) {
+        throw new BotToolError(
+          'ocupado',
+          'Ese horario no está libre: buscá con horarios_libres (mismo servicio) y ofrecé otro',
+        );
+      }
+      await session.proposeChange(n, { startsAt: slot.startsAt, resourceId });
+      const { resources } = await data.catalog();
+      const pro = resources.find((r) => r.id === resourceId)?.name;
+      const from = new Date(booking.startsAt);
+      ctx.confirmation = {
+        kind: 'buttons',
+        body: [
+          `Turno ${n}: *${booking.serviceName}* del ${fmtDate(from, timezone)} a las ${fmtTime(from, timezone)}`,
+          `pasa al ${fmtDate(new Date(slot.startsAt), timezone)} a las ${time}${pro ? ` con ${pro}` : ''}.`,
+          '¿Lo cambio?',
+        ].join('\n'),
+        buttons: [
+          { id: `cambiar:${n}`, title: 'Sí, cambiar' },
+          { id: `mantener:${n}`, title: 'No, mantenerlo' },
+        ],
+      };
+      return {
+        propuesto: n,
+        nota: 'El cliente confirma con el botón; no digas que está cambiado.',
+      };
+    }
     default:
       throw new BotToolError('desconocida', `Herramienta desconocida: ${name}`);
   }
 }
 
 export const NO_REPLY = 'Dale, no reservo nada. ¿Buscamos otro horario?';
+export const NOT_FOUND_REPLY =
+  'No encuentro ese turno en esta conversación. ¿Lo buscamos de nuevo?';
 
-/** Botones: los resuelve el backend sin llamar a la IA (reservar exige el botón). */
+/** Errores de reservar, cancelar o cambiar que se le explican al cliente (los 500 se propagan). */
+function choiceError(error: unknown, timezone: string): BotReply {
+  if (!(error instanceof AppError) || error.status >= 500) throw error;
+  if (error.code === 'SLOT_TAKEN') {
+    const { alternatives = [] } = (error.details ?? {}) as {
+      alternatives?: { startsAt: string }[];
+    };
+    const dias = slotsByDay(alternatives, timezone);
+    const options = dias.map((d) => `- ${d.dia}: ${d.horarios.join(', ')}`);
+    return {
+      kind: 'text',
+      body: options.length
+        ? [
+            'Uh, ese horario se acaba de ocupar. Los más cercanos libres:',
+            ...options,
+            '¿Te sirve alguno?',
+          ].join('\n')
+        : 'Uh, ese horario se acaba de ocupar y no veo otros cerca. ¿Buscamos otro día?',
+    };
+  }
+  return { kind: 'text', body: error.message };
+}
+
+/** Botones: los resuelve el backend sin llamar a la IA (reservar, cancelar y cambiar exigen el botón). */
 export async function handleChoice(
   deps: Pick<BotDeps, 'data' | 'session'>,
   choice: string,
 ): Promise<BotReply | null> {
   if (choice === 'no') return { kind: 'text', body: NO_REPLY };
-  const match = /^reservar:(\d{1,3})$/.exec(choice);
+  const match = /^(reservar|cancelar|cambiar|mantener):(\d{1,3})$/.exec(choice);
   if (!match) return null;
-  const n = Number(match[1]);
+  const action = match[1];
+  const n = Number(match[2]);
+  if (action === 'mantener') {
+    return { kind: 'text', body: `Dale, el turno ${n} queda como está.` };
+  }
   const { data, session } = deps;
   const [proposal, customer, { timezone }] = await Promise.all([
     session.proposal(n),
     session.customer(),
     data.business(),
   ]);
-  if (!proposal || !customer) {
-    return {
-      kind: 'text',
-      body: 'No encuentro ese turno en esta conversación. ¿Lo buscamos de nuevo?',
-    };
+  const when = (iso: string) => {
+    const at = new Date(iso);
+    return `el ${fmtDate(at, timezone)} a las ${fmtTime(at, timezone)}`;
+  };
+  if (action === 'cancelar' || action === 'cambiar') {
+    // Solo los turnos reservados en esta conversación: el id lo guarda la sesión.
+    if (!proposal?.bookingId) return { kind: 'text', body: NOT_FOUND_REPLY };
+    try {
+      if (action === 'cancelar') {
+        const booking = await data.cancel(proposal.bookingId);
+        await session.markCancelled(n);
+        const lines = [`Listo, cancelé el turno ${n} (${when(booking.startsAt)}).`];
+        if (booking.cancelledLate) {
+          lines.push('Quedó como cancelación con poca anticipación para el negocio.');
+        }
+        lines.push('Te llega el aviso por mail.');
+        return { kind: 'text', body: lines.join('\n') };
+      }
+      const { change } = proposal;
+      if (!change) {
+        return { kind: 'text', body: '¿A qué día y hora lo querés pasar?' };
+      }
+      const booking = await data.reschedule(proposal.bookingId, change);
+      await session.markChanged(n, change);
+      return {
+        kind: 'text',
+        body: [
+          `¡Listo! Pasé el turno ${n} al ${when(booking.startsAt).slice(3)} con ${booking.resourceName}.`,
+          'Te mandamos un mail con el cambio.',
+        ].join('\n'),
+      };
+    } catch (error) {
+      return choiceError(error, timezone);
+    }
   }
+  if (!proposal || !customer) return { kind: 'text', body: NOT_FOUND_REPLY };
   try {
     // La clave sale de la sesión y del número: repetir el botón no duplica el turno.
     const { serviceId, resourceId, startsAt } = proposal;
@@ -439,36 +635,16 @@ export async function handleChoice(
       `bot:${session.id}:${n}`,
     );
     await session.markBooked(n, booking.id);
-    const at = new Date(proposal.startsAt);
-    const when = `el ${fmtDate(at, timezone)} a las ${fmtTime(at, timezone)}`;
     const lines = [
       replayed
-        ? `El turno ${n} ya estaba reservado ${when}.`
-        : `¡Listo! Reservé el turno ${n} ${when}.`,
+        ? `El turno ${n} ya estaba reservado ${when(startsAt)}.`
+        : `¡Listo! Reservé el turno ${n} ${when(startsAt)}.`,
       `Te mandamos un mail a ${customer.customer.email} con el enlace para verlo o cancelarlo.`,
     ];
     if (payment) lines.push('Para confirmarlo hay que pagar la seña: los datos están en el mail.');
     return { kind: 'text', body: lines.join('\n') };
   } catch (error) {
-    if (!(error instanceof AppError) || error.status >= 500) throw error;
-    if (error.code === 'SLOT_TAKEN') {
-      const { alternatives = [] } = (error.details ?? {}) as {
-        alternatives?: { startsAt: string }[];
-      };
-      const dias = slotsByDay(alternatives, timezone);
-      const options = dias.map((d) => `- ${d.dia}: ${d.horarios.join(', ')}`);
-      return {
-        kind: 'text',
-        body: options.length
-          ? [
-              'Uh, ese horario se acaba de ocupar. Los más cercanos libres:',
-              ...options,
-              '¿Te sirve alguno?',
-            ].join('\n')
-          : 'Uh, ese horario se acaba de ocupar y no veo otros cerca. ¿Buscamos otro día?',
-      };
-    }
-    return { kind: 'text', body: error.message };
+    return choiceError(error, timezone);
   }
 }
 

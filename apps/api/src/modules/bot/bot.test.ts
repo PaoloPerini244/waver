@@ -1,8 +1,10 @@
+import type { Booking } from '@waver/shared';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../../http/errors.ts';
 import {
   handleChoice,
   NO_REPLY,
+  NOT_FOUND_REPLY,
   buildMessages,
   guardOutput,
   LEAK_REPLY,
@@ -36,8 +38,18 @@ const booked: Book = () =>
     replayed: false,
   } as unknown as Awaited<ReturnType<Book>>);
 
-function fakeData(queries: unknown[] = [], book: Book = booked): BotData {
+const sinTurnos = () => Promise.reject(new Error('sin turnos en este test'));
+
+function fakeData(
+  queries: unknown[] = [],
+  book: Book = booked,
+  turnos: Partial<Pick<BotData, 'booking' | 'cancel' | 'reschedule'>> = {},
+): BotData {
   return {
+    booking: sinTurnos,
+    cancel: sinTurnos,
+    reschedule: sinTurnos,
+    ...turnos,
     customFields: () =>
       Promise.resolve([
         { id: alergias, label: '¿Alergias?', type: 'text', options: null, required: true },
@@ -91,7 +103,11 @@ function fakeData(queries: unknown[] = [], book: Book = booked): BotData {
 /** Sesión en memoria: lo que `demo/chat.ts` guarda en la base. */
 function fakeSession(customer: BotCustomer | null = null) {
   const proposals: BotProposal[] = [];
-  const session: BotSession & { proposals: BotProposal[]; saved: BotCustomer | null } = {
+  const session: BotSession & {
+    proposals: BotProposal[];
+    saved: BotCustomer | null;
+    actions: string[];
+  } = {
     id: 'sesion-1',
     proposals,
     saved: customer,
@@ -100,13 +116,33 @@ function fakeSession(customer: BotCustomer | null = null) {
       session.saved = c;
       return Promise.resolve();
     },
-    propose: (p) => Promise.resolve(proposals.push({ ...p, bookingId: null })),
+    propose: (p) => Promise.resolve(proposals.push({ ...p, bookingId: null, change: null })),
     proposal: (n) => Promise.resolve(proposals[n - 1] ?? null),
     markBooked: (n, id) => {
       const p = proposals[n - 1];
       if (p) p.bookingId = id;
       return Promise.resolve();
     },
+    booked: () =>
+      Promise.resolve(
+        proposals.flatMap((p, i) => (p.bookingId ? [{ n: i + 1, bookingId: p.bookingId }] : [])),
+      ),
+    proposeChange: (n, change) => {
+      const p = proposals[n - 1];
+      if (p) p.change = change;
+      return Promise.resolve();
+    },
+    markChanged: (n, to) => {
+      const p = proposals[n - 1];
+      if (p) Object.assign(p, { ...to, change: null });
+      session.actions.push(`cambiado:${n}`);
+      return Promise.resolve();
+    },
+    markCancelled: (n) => {
+      session.actions.push(`cancelado:${n}`);
+      return Promise.resolve();
+    },
+    actions: [],
   };
   return session;
 }
@@ -395,7 +431,13 @@ describe('reservar por el bot', () => {
     expect(queries).toEqual([{ serviceId: corte, from: '2026-12-17', to: '2026-12-17' }]);
     expect(seen).toHaveLength(1);
     expect(session.proposals).toEqual([
-      { serviceId: corte, resourceId: ana, startsAt: '2026-12-17T13:30:00Z', bookingId: null },
+      {
+        serviceId: corte,
+        resourceId: ana,
+        startsAt: '2026-12-17T13:30:00Z',
+        bookingId: null,
+        change: null,
+      },
     ]);
     expect(result.reply).toMatchObject({
       kind: 'buttons',
@@ -528,5 +570,214 @@ describe('handleChoice (sin la IA)', () => {
     );
     const down = await withProposal(() => Promise.reject(new Error('base caída')));
     await expect(handleChoice(down, 'reservar:1')).rejects.toThrow('base caída');
+  });
+});
+
+describe('cancelar y cambiar por el bot', () => {
+  const at = '2026-12-18T13:00:00Z';
+  const turno = (over: Partial<Booking> = {}) =>
+    ({
+      id: bookingId,
+      status: 'CONFIRMED',
+      startsAt: at,
+      serviceId: corte,
+      serviceName: 'Corte',
+      resourceId: ana,
+      resourceName: 'Ana',
+      cancelledLate: false,
+      ...over,
+    }) as Booking;
+
+  /** Sesión con el turno 1 reservado y el 2 solo propuesto. */
+  async function withBooked(turnos: Parameters<typeof fakeData>[2] = {}) {
+    const session = fakeSession(cliente);
+    await session.propose({ serviceId: corte, resourceId: ana, startsAt: at });
+    await session.propose({ serviceId: corte, resourceId: ana, startsAt: at });
+    await session.markBooked(1, bookingId);
+    const data = fakeData([], booked, {
+      booking: (id) =>
+        id === bookingId ? Promise.resolve(turno()) : Promise.reject(new Error('ajeno')),
+      ...turnos,
+    });
+    return { session, data };
+  }
+
+  it('mis_turnos lista solo los reservados en la conversación, sin ids', async () => {
+    const seen: LlmRequest[] = [];
+    const deps = await withBooked();
+    await respond(
+      {
+        llm: scripted([call('mis_turnos', {}), say('Tenés el turno 1')], seen),
+        model: 'x',
+        ...deps,
+        now: () => now,
+      },
+      { history: [], text: '¿qué turnos tengo?' },
+    );
+    const result = toolResult(seen[1]);
+    expect(result).toEqual({
+      turnos: [
+        {
+          turno: 1,
+          servicio: 'Corte',
+          profesional: 'Ana',
+          dia: 'viernes 18/12',
+          hora: '10:00',
+          estado: 'confirmado',
+        },
+      ],
+    });
+    expect(JSON.stringify(result)).not.toContain(bookingId);
+  });
+
+  it('cancelar_turno solo propone: los botones cancelan, no el modelo', async () => {
+    const cancels: string[] = [];
+    const deps = await withBooked({
+      cancel: (id) => {
+        cancels.push(id);
+        return Promise.resolve(turno({ status: 'CANCELLED', cancelledLate: true }));
+      },
+    });
+    const result = await respond(
+      {
+        llm: scripted([call('cancelar_turno', { turno: 1 })]),
+        model: 'x',
+        ...deps,
+        now: () => now,
+      },
+      { history: [], text: 'cancelá el 1' },
+    );
+    expect(result.reply).toMatchObject({
+      kind: 'buttons',
+      buttons: [
+        { id: 'cancelar:1', title: 'Sí, cancelar' },
+        { id: 'mantener:1', title: 'No, mantenerlo' },
+      ],
+    });
+    expect(result.reply.body).toContain('*Corte* el viernes 18/12 a las 10:00 con Ana');
+    expect(cancels).toEqual([]);
+
+    expect((await handleChoice(deps, 'mantener:1'))?.body).toMatch(/queda como está/);
+    expect(cancels).toEqual([]);
+
+    const reply = await handleChoice(deps, 'cancelar:1');
+    expect(cancels).toEqual([bookingId]);
+    expect(deps.session.actions).toEqual(['cancelado:1']);
+    expect(reply?.body).toMatch(/cancelé el turno 1 \(el viernes 18\/12 a las 10:00\)/);
+    expect(reply?.body).toMatch(/poca anticipación/);
+  });
+
+  it('un turno que no se reservó en la conversación no se cancela ni se cambia', async () => {
+    const seen: LlmRequest[] = [];
+    const deps = await withBooked({
+      cancel: () => Promise.reject(new Error('no')),
+      reschedule: () => Promise.reject(new Error('no')),
+    });
+    await respond(
+      {
+        llm: scripted([call('cancelar_turno', { turno: 2 }), say('Ese no')], seen),
+        model: 'x',
+        ...deps,
+        now: () => now,
+      },
+      { history: [], text: 'cancelá el 2' },
+    );
+    expect(toolResult(seen[1]).error).toBe('turno');
+    expect((await handleChoice(deps, 'cancelar:2'))?.body).toBe(NOT_FOUND_REPLY);
+    expect((await handleChoice(deps, 'cambiar:7'))?.body).toBe(NOT_FOUND_REPLY);
+    expect(deps.session.actions).toEqual([]);
+  });
+
+  it('un turno ya cancelado no se vuelve a proponer', async () => {
+    const seen: LlmRequest[] = [];
+    const deps = await withBooked({
+      booking: () => Promise.resolve(turno({ status: 'CANCELLED' })),
+    });
+    await respond(
+      {
+        llm: scripted([call('cancelar_turno', { turno: 1 }), say('Ya está')], seen),
+        model: 'x',
+        ...deps,
+        now: () => now,
+      },
+      { history: [], text: 'cancelá el 1' },
+    );
+    expect(toolResult(seen[1])).toMatchObject({ error: 'estado' });
+  });
+
+  it('cambiar_turno busca el horario del mismo servicio y el botón lo aplica', async () => {
+    const queries: unknown[] = [];
+    const moves: unknown[] = [];
+    const session = fakeSession(cliente);
+    await session.propose({ serviceId: corte, resourceId: ana, startsAt: at });
+    await session.markBooked(1, bookingId);
+    const data = fakeData(queries, booked, {
+      booking: () => Promise.resolve(turno()),
+      reschedule: (id, to) => {
+        moves.push([id, to]);
+        return Promise.resolve(turno({ startsAt: to.startsAt }));
+      },
+    });
+    const result = await respond(
+      {
+        llm: scripted([call('cambiar_turno', { turno: 1, dia: '2026-12-17', hora: '10:30' })]),
+        model: 'x',
+        data,
+        session,
+        now: () => now,
+      },
+      { history: [], text: 'pasalo a hoy 10:30' },
+    );
+    expect(queries).toEqual([{ serviceId: corte, from: '2026-12-17', to: '2026-12-17' }]);
+    expect(result.reply).toMatchObject({
+      kind: 'buttons',
+      buttons: [
+        { id: 'cambiar:1', title: 'Sí, cambiar' },
+        { id: 'mantener:1', title: 'No, mantenerlo' },
+      ],
+    });
+    expect(result.reply.body).toContain('pasa al jueves 17/12 a las 10:30 con Ana');
+    expect(moves).toEqual([]);
+
+    const reply = await handleChoice({ data, session }, 'cambiar:1');
+    const to = { startsAt: '2026-12-17T13:30:00Z', resourceId: ana };
+    expect(moves).toEqual([[bookingId, to]]);
+    expect(session.proposals[0]).toMatchObject({ ...to, change: null });
+    expect(session.actions).toEqual(['cambiado:1']);
+    expect(reply?.body).toMatch(/Pasé el turno 1 al jueves 17\/12 a las 10:30 con Ana/);
+  });
+
+  it('cambiar_turno a un horario ocupado vuelve como error al modelo', async () => {
+    const seen: LlmRequest[] = [];
+    const deps = await withBooked();
+    await respond(
+      {
+        llm: scripted(
+          [call('cambiar_turno', { turno: 1, dia: '2026-12-17', hora: '12:00' }), say('No')],
+          seen,
+        ),
+        model: 'x',
+        ...deps,
+        now: () => now,
+      },
+      { history: [], text: 'a las 12' },
+    );
+    expect(toolResult(seen[1]).error).toBe('ocupado');
+    expect(deps.session.proposals[0]?.change).toBeNull();
+  });
+
+  it('«Sí, cambiar» sin cambio propuesto pregunta; las reglas del servicio vuelven al cliente', async () => {
+    const deps = await withBooked({
+      reschedule: () =>
+        Promise.reject(
+          new AppError(409, 'RESCHEDULE_TOO_LATE', 'Ese turno ya no se puede cambiar por acá'),
+        ),
+    });
+    expect((await handleChoice(deps, 'cambiar:1'))?.body).toMatch(/A qué día y hora/);
+    await deps.session.proposeChange(1, { startsAt: '2026-12-17T13:30:00Z', resourceId: ana });
+    expect((await handleChoice(deps, 'cambiar:1'))?.body).toBe(
+      'Ese turno ya no se puede cambiar por acá',
+    );
+    expect(deps.session.actions).toEqual([]);
   });
 });

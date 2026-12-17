@@ -24,6 +24,9 @@ const serviceId = randomUUID();
 
 // El bot lee datos fijos: estos tests prueban el endpoint (código, topes, guardado), no la demo.
 const data: BotData = {
+  booking: () => Promise.reject(new Error('sin turnos')),
+  cancel: () => Promise.reject(new Error('sin turnos')),
+  reschedule: () => Promise.reject(new Error('sin turnos')),
   business: () =>
     Promise.resolve({
       name: 'Peluquería Demo',

@@ -628,6 +628,51 @@ export function createBookingsService({
       return this.getByToken(token);
     },
 
+    // ── Bot de la demo (turnos sacados en su conversación) ───────────
+    // El token del enlace se rota en cada mail, así que el bot no lo guarda: guarda el id en
+    // `bot_proposals` y solo llega acá con los de su conversación. Mismas reglas que el enlace.
+
+    async getById(id: string): Promise<Booking> {
+      const row = await loadBooking(db, { id });
+      if (!row) throw notFound();
+      return toBooking(row);
+    },
+
+    async cancelById(id: string, reason: string | null): Promise<Booking> {
+      await db.transaction().execute(async (trx) => {
+        const row = await loadBooking(trx, { id });
+        if (!row) throw notFound();
+        await cancelAsCustomer(trx, row, reason);
+      });
+      void queue.drain();
+      return this.getById(id);
+    },
+
+    /**
+     * Cambio pedido por el cliente: dentro de la ventana de reserva del negocio y no más tarde
+     * que el plazo para cancelar sin aviso (después, se cancela tarde o se habla con el negocio).
+     */
+    async rescheduleById(
+      id: string,
+      input: Pick<RescheduleInput, 'startsAt' | 'resourceId'>,
+    ): Promise<Booking> {
+      await db.transaction().execute(async (trx) => {
+        const row = await loadBooking(trx, { id });
+        if (!row) throw notFound();
+        if (now().getTime() > row.starts_at.getTime() - row.cancel_min_hours * HOUR) {
+          throw new AppError(
+            409,
+            'RESCHEDULE_TOO_LATE',
+            `Ese turno ya no se puede cambiar por acá: faltan menos de ${row.cancel_min_hours} h`,
+          );
+        }
+        await reschedule(trx, row, { ...input, version: row.version }, { checkWindow: true });
+        await notify(trx, row.id, 'rescheduled');
+      });
+      void queue.drain();
+      return this.getById(id);
+    },
+
     async icsByToken(token: string): Promise<string> {
       const row = await loadBooking(db, { tokenHash: hash(token) });
       if (!row) throw notFound();

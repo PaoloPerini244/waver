@@ -19,6 +19,13 @@ const STATUS: Record<BookingStatus, { label: string; color: string }> = {
 
 type ViewBooking = DemoBusinessView['bookings'][number];
 
+/** Lo que hizo el chat con el turno (el último, además, con el borde marcado). */
+const ACTION: Record<NonNullable<ViewBooking['chatAction']>, string> = {
+  BOOKED: 'reservado',
+  CANCELLED: 'cancelado',
+  RESCHEDULED: 'cambiado',
+};
+
 function byDay(bookings: ViewBooking[], timeZone: string) {
   const days = new Map<string, ViewBooking[]>();
   for (const b of bookings) {
@@ -58,8 +65,8 @@ export function BusinessViewPanel({ code, session }: { code: string; session: st
       styles={{ body: { maxHeight: 'min(70vh, 640px)', overflowY: 'auto' } }}
     >
       <Typography.Paragraph type="secondary">
-        La agenda real de la peluquería de la demo (próximos 7 días). Los turnos que reserve el bot
-        aparecen acá, como en el panel del negocio.
+        La agenda real de la peluquería de la demo (próximos 7 días). Los turnos que reserve,
+        cancele o cambie el bot aparecen acá, como en el panel del negocio.
       </Typography.Paragraph>
       {view.isPending && <Skeleton active />}
       {view.isError && <Alert type="error" showIcon title={view.error.message} />}
@@ -76,6 +83,7 @@ export function BusinessViewPanel({ code, session }: { code: string; session: st
               {bookings.map((b) => {
                 const status = STATUS[b.status];
                 const mine = b.chatTurn !== null;
+                const cancelled = b.chatAction === 'CANCELLED';
                 return (
                   <Flex
                     key={`${b.startsAt}-${b.resource}`}
@@ -85,8 +93,20 @@ export function BusinessViewPanel({ code, session }: { code: string; session: st
                     style={{
                       padding: '6px 10px',
                       borderRadius: token.borderRadius,
-                      border: `1px solid ${mine ? token.colorPrimaryBorder : token.colorBorderSecondary}`,
-                      background: mine ? token.colorPrimaryBg : undefined,
+                      border: `${b.chatLatest ? 2 : 1}px solid ${
+                        b.chatLatest
+                          ? cancelled
+                            ? token.colorError
+                            : token.colorPrimary
+                          : mine
+                            ? token.colorPrimaryBorder
+                            : token.colorBorderSecondary
+                      }`,
+                      background: mine
+                        ? cancelled
+                          ? token.colorErrorBg
+                          : token.colorPrimaryBg
+                        : undefined,
                     }}
                   >
                     <Typography.Text strong>{time(b.startsAt)}</Typography.Text>
@@ -94,7 +114,12 @@ export function BusinessViewPanel({ code, session }: { code: string; session: st
                       {b.service} · {b.resource} · {b.customer}
                     </Typography.Text>
                     <Tag color={status.color}>{status.label}</Tag>
-                    {mine && <Tag color="blue">Turno {b.chatTurn} del chat</Tag>}
+                    {mine && (
+                      <Tag color={cancelled ? 'red' : 'blue'}>
+                        Turno {b.chatTurn} del chat
+                        {b.chatAction && b.chatAction !== 'BOOKED' && ` · ${ACTION[b.chatAction]}`}
+                      </Tag>
+                    )}
                   </Flex>
                 );
               })}
