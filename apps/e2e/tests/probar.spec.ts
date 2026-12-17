@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { botInvite } from './helpers.ts';
+import { demoInvite } from './helpers.ts';
 
 // La portada y `/probar` con el bot falso (BOT_FAKE_LLM en la API del E2E) y la demo sembrada.
 
@@ -15,7 +15,7 @@ test('la portada lleva a la demo, al bot y al registro', async ({ page }) => {
 test('con un código vigente, el bot contesta con horarios y muestra lo que ve el negocio', async ({
   page,
 }) => {
-  const code = await botInvite('Cliente E2E');
+  const code = await demoInvite('bot', 'Cliente E2E');
   await page.goto('/probar');
   await page.getByLabel('Código de acceso').fill('WV-0000-0000-0000');
   await page.getByLabel('Código de acceso').press('Enter');

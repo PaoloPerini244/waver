@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import pg from 'pg';
-import { account, confirmEmail, enableMfa, login, password } from './helpers.ts';
+import { account, confirmEmail, demoInvite, enableMfa, login, password } from './helpers.ts';
 
 /** Panel de la plataforma (Hitos 17 y 18): el mail de PLATFORM_ADMINS lo ve; el resto, 404. */
 const adminEmail = 'plataforma-e2e@example.com';
@@ -18,7 +18,12 @@ test('el administrador de la plataforma ve el resumen, los negocios y las cuenta
     await client.end();
   }
   const res = await request.post('/api/v1/auth/register', {
-    data: { name: 'Admin Plataforma', email: adminEmail, password },
+    data: {
+      name: 'Admin Plataforma',
+      email: adminEmail,
+      password,
+      inviteCode: await demoInvite('signup'),
+    },
   });
   expect(res.ok()).toBe(true);
   await confirmEmail(adminEmail);

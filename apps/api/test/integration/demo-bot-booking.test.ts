@@ -23,6 +23,11 @@ let queue: JobQueue;
 let app: ReturnType<typeof buildTestApp>['app'];
 const run = randomUUID().slice(0, 8);
 const slug = `bot-${run}`;
+// La disponibilidad da la hora con el desvío del negocio; el panel, en UTC.
+const iso = (at: string) => new Date(at).toISOString();
+// El reintento ve los turnos del intento anterior en el mismo negocio: se cuentan los del mail.
+const ofEmail = (rows: { customer: { email: string } }[], email: string) =>
+  rows.filter((r) => r.customer.email === email);
 const TZ = 'America/Argentina/Cordoba';
 const password = 'una clave bien larga';
 const sessions: string[] = [];
@@ -208,7 +213,7 @@ describe('reservar por el bot', () => {
     });
 
     const sessionId = randomUUID();
-    const email = `lucia-${run}@example.com`;
+    const email = `lucia-${run}-${randomUUID().slice(0, 4)}@example.com`;
     const proposed = await chat(sessionId, { text: `Mis datos: mail ${email}` });
     expect(proposed.body.reply).toMatchObject({
       kind: 'buttons',
@@ -216,20 +221,20 @@ describe('reservar por el bot', () => {
     });
     // Sin botón no se creó nada.
     const before = await owner.get(`${base}/bookings`).query({ date: target.dia }).expect(200);
-    expect(before.body.data).toHaveLength(0);
+    expect(ofEmail(before.body.data, email)).toHaveLength(0);
 
     const done = await chat(sessionId, { choice: 'reservar:1' });
     expect(done.body.reply.body).toMatch(/Reservé el turno 1/);
     const agenda = await owner.get(`${base}/bookings`).query({ date: target.dia }).expect(200);
-    expect(agenda.body.data).toHaveLength(1);
-    expect(agenda.body.data[0]).toMatchObject({ customer: { email } });
+    expect(ofEmail(agenda.body.data, email)).toHaveLength(1);
+    expect(ofEmail(agenda.body.data, email)[0]).toMatchObject({ customer: { email } });
     expect(await linkSentTo(email, '/turnos/ver?token=')).not.toBe('');
 
     // Repetir el botón no duplica.
     const again = await chat(sessionId, { choice: 'reservar:1' });
     expect(again.body.reply.body).toMatch(/ya estaba reservado/);
     const after = await owner.get(`${base}/bookings`).query({ date: target.dia }).expect(200);
-    expect(after.body.data).toHaveLength(1);
+    expect(ofEmail(after.body.data, email)).toHaveLength(1);
 
     // Una reserva pública al mismo horario choca con la del bot.
     const taken = await request(app)
@@ -253,7 +258,12 @@ describe('reservar por el bot', () => {
       .query({ sessionId })
       .expect(200);
     expect(view.body.bookings).toEqual([
-      expect.objectContaining({ startsAt, customer: 'Lucía P.', resource: 'Ana', chatTurn: 1 }),
+      expect.objectContaining({
+        startsAt: iso(startsAt),
+        customer: 'Lucía P.',
+        resource: 'Ana',
+        chatTurn: 1,
+      }),
     ]);
     expect(JSON.stringify(view.body)).not.toContain(email);
 
@@ -309,7 +319,7 @@ describe('cancelar y cambiar por el bot', () => {
     await chat(sessionId, { text: `Mis datos: mail ${email}` });
     await chat(sessionId, { choice: 'reservar:1' });
     expect(await mine(sessionId)).toEqual([
-      expect.objectContaining({ startsAt: first, chatAction: 'BOOKED', chatLatest: true }),
+      expect.objectContaining({ startsAt: iso(first), chatAction: 'BOOKED', chatLatest: true }),
     ]);
 
     // Otra conversación no ve ni toca el turno (ni con el botón ni por el modelo).
@@ -320,7 +330,7 @@ describe('cancelar y cambiar por el bot', () => {
     expect(byText.body.reply.kind).toBe('text');
     expect(await mine(intruder)).toEqual([]);
     expect(await mine(sessionId)).toEqual([
-      expect.objectContaining({ startsAt: first, status: 'CONFIRMED' }),
+      expect.objectContaining({ startsAt: iso(first), status: 'CONFIRMED' }),
     ]);
 
     // Cambiar: el texto propone, el botón lo pasa y avisa por mail.
@@ -330,12 +340,12 @@ describe('cancelar y cambiar por el bot', () => {
       kind: 'buttons',
       buttons: [{ id: 'cambiar:1' }, { id: 'mantener:1' }],
     });
-    expect(await mine(sessionId)).toEqual([expect.objectContaining({ startsAt: first })]);
+    expect(await mine(sessionId)).toEqual([expect.objectContaining({ startsAt: iso(first) })]);
     const moved = await chat(sessionId, { choice: 'cambiar:1' });
     expect(moved.body.reply.body).toMatch(/Pasé el turno 1/);
     expect(await mine(sessionId)).toEqual([
       expect.objectContaining({
-        startsAt: second,
+        startsAt: iso(second),
         status: 'CONFIRMED',
         chatAction: 'RESCHEDULED',
         chatLatest: true,
@@ -351,7 +361,7 @@ describe('cancelar y cambiar por el bot', () => {
       await chat(sessionId, { text: 'cambiá el 1' });
       const late = await chat(sessionId, { choice: 'cambiar:1' });
       expect(late.body.reply.body).toMatch(/ya no se puede cambiar/);
-      expect(await mine(sessionId)).toEqual([expect.objectContaining({ startsAt: second })]);
+      expect(await mine(sessionId)).toEqual([expect.objectContaining({ startsAt: iso(second) })]);
     } finally {
       await owner.patch(`${base}/settings`).send({ cancelMinHours: 0 }).expect(200);
     }
