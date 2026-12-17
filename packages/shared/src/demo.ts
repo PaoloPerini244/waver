@@ -68,6 +68,8 @@ export const demoChatRequestSchema = z
     sessionId: z.uuid(),
     text: z.string().trim().min(1).max(1000).optional(),
     choice: botChoiceSchema.optional(),
+    /** Devuelve la traza y el uso de la IA (para `bot:eval`; sin datos personales). */
+    trace: z.boolean().optional(),
   })
   .refine((r) => (r.text === undefined) !== (r.choice === undefined), {
     message: 'Mandá un texto o un botón',
@@ -83,6 +85,20 @@ export const demoChatResponseSchema = z.object({
   ]),
   /** Mensajes que le quedan a esta conversación. */
   remaining: z.number().int(),
+  /** Solo con `trace: true`: pasos con ms acumulados (herramientas, vueltas de la IA). */
+  trace: z
+    .array(z.object({ step: z.string(), ms: z.number(), detail: z.string().optional() }))
+    .optional(),
+  usage: z
+    .object({
+      model: z.string(),
+      rounds: z.number().int(),
+      inputTokens: z.number().int(),
+      outputTokens: z.number().int(),
+      costUsd: z.number(),
+      ms: z.number(),
+    })
+    .optional(),
 });
 export type DemoChatResponse = z.infer<typeof demoChatResponseSchema>;
 

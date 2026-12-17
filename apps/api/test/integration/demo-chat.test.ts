@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { DEMO_CODE_HEADER } from '@waver/shared';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDatabase } from '../../src/db/database.ts';
 import type { BotData } from '../../src/modules/bot/bot.ts';
 import { createFakeLlm } from '../../src/modules/bot/fake-llm.ts';
 import type { LlmClient } from '../../src/modules/bot/llm.ts';
+import { BUDGET_REPLY } from '../../src/modules/bot/budget.ts';
 import { createDemoChat, LLM_DOWN_REPLY, SESSION_CAP_REPLY } from '../../src/modules/demo/chat.ts';
 import { generateDemoCode, hashDemoCode } from '../../src/modules/demo/invites.ts';
 import { createMemoryMailSender } from '../../src/modules/notifications/mail.ts';
@@ -53,7 +54,9 @@ const data: BotData = {
   book: () => Promise.reject(new Error('estos tests no reservan')),
 };
 
-function app(overrides: { llm?: LlmClient; maxPerSession?: number; noBot?: boolean } = {}) {
+function app(
+  overrides: { llm?: LlmClient; maxPerSession?: number; budgetUsd?: number; noBot?: boolean } = {},
+) {
   return buildTestApp({
     db,
     queue,
@@ -64,7 +67,7 @@ function app(overrides: { llm?: LlmClient; maxPerSession?: number; noBot?: boole
         llm: overrides.llm ?? createFakeLlm(),
         model: 'fake',
         data,
-        budgetUsd: 100,
+        budgetUsd: overrides.budgetUsd ?? 100,
         maxPerSession: overrides.maxPerSession ?? 20,
         logger,
       }),
@@ -181,6 +184,25 @@ describe('POST /api/v1/demo/chat', () => {
     const llm: LlmClient = { create: () => Promise.reject(new Error('Gemini 503')) };
     const res = await send(app({ llm }), await invite('bot')).expect(200);
     expect(res.body.reply).toEqual({ kind: 'text', body: LLM_DOWN_REPLY });
+  });
+
+  it('tope de gasto: mensaje fijo sin llamar a la IA', async () => {
+    const create = vi.fn(() => Promise.reject(new Error('no debería llamarse')));
+    const res = await send(app({ llm: { create }, budgetUsd: 0 }), await invite('bot')).expect(200);
+    expect(res.body.reply).toEqual({ kind: 'text', body: BUDGET_REPLY });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('con trace: true devuelve la traza y el uso de la IA', async () => {
+    const sessionId = randomUUID();
+    sessions.push(sessionId);
+    const res = await request(app())
+      .post('/api/v1/demo/chat')
+      .set(DEMO_CODE_HEADER, await invite('bot'))
+      .send({ sessionId, text: 'hola', trace: true })
+      .expect(200);
+    expect(res.body.trace.some((t: { step: string }) => t.step.startsWith('llm_'))).toBe(true);
+    expect(res.body.usage).toMatchObject({ model: 'fake', rounds: expect.any(Number) });
   });
 
   it('10 mensajes por minuto por IP', async () => {

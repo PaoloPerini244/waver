@@ -15,7 +15,7 @@ import {
   type BotSession,
   type LlmClient,
 } from '../bot/bot.ts';
-import { BUDGET_REPLY, spentToday } from '../bot/budget.ts';
+import { BUDGET_REPLY, overBudget, spentToday } from '../bot/budget.ts';
 
 // Chat de `/probar` (copiado del `demo-chat` de Fasttrack, adaptado): el bot desde la web, sin
 // cuenta y solo con el negocio de la demo. Cada pestaña es una sesión (`sessionId` en
@@ -243,9 +243,12 @@ export function createDemoChat(deps: DemoChatDeps) {
       }
       const remaining = deps.maxPerSession - count - 1;
       const { timezone } = await deps.data.business();
-      // Los botones no llaman a la IA: no cuentan para el tope de gasto.
-      const spent = req.choice ? 0 : await spentToday(db, timezone);
-      if (spent >= deps.budgetUsd) {
+      const spent = await overBudget(
+        () => spentToday(db, timezone),
+        deps.budgetUsd,
+        req.choice !== undefined,
+      );
+      if (spent !== null) {
         deps.logger?.warn({ spent, limitUsd: deps.budgetUsd }, 'Tope diario de la IA');
         return { reply: { kind: 'text', body: BUDGET_REPLY }, remaining };
       }
@@ -308,7 +311,21 @@ export function createDemoChat(deps: DemoChatDeps) {
           'bot',
         );
       }
-      return { reply, remaining };
+      if (!req.trace || !result) return { reply, remaining };
+      const { usage } = result;
+      return {
+        reply,
+        remaining,
+        trace: result.trace,
+        usage: {
+          model: usage.model,
+          rounds: usage.rounds,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          costUsd: usage.costUsd,
+          ms: usage.ms,
+        },
+      };
     },
   };
 }
