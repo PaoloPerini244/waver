@@ -1,4 +1,9 @@
-import { DEMO_CODE_HEADER, demoAccessRequestSchema, demoChatRequestSchema } from '@waver/shared';
+import {
+  DEMO_CODE_HEADER,
+  demoAccessRequestSchema,
+  demoBusinessViewQuerySchema,
+  demoChatRequestSchema,
+} from '@waver/shared';
 import { Router } from 'express';
 import { AppError } from '../../http/errors.ts';
 import { byIp, limitStoreOf, rateLimit } from '../../http/rate-limit.ts';
@@ -13,6 +18,9 @@ const MINUTE = 60_000;
  *
  * `POST /demo/chat`: un mensaje al bot, con el código en `X-Demo-Code` (descuenta un mensaje de la
  * invitación). Sin IA configurada, 503.
+ *
+ * `GET /demo/business-view?sessionId=…`: el panel «Lo que ve el negocio» (solo lectura, con el
+ * código en `X-Demo-Code`, sin gastar mensajes).
  */
 export function demoRoutes({
   demoInvites,
@@ -49,6 +57,20 @@ export function demoRoutes({
         consume: true,
       });
       res.set('Cache-Control', 'no-store').json(await demoChat.send(body, inviteId));
+    },
+  );
+  router.get(
+    '/business-view',
+    rateLimit('demo-view-ip', { limit: 120, windowMs: MINUTE }, byIp),
+    async (req, res) => {
+      if (!demoChat) throw new AppError(503, 'NOT_READY', 'El bot de la demo no está activo');
+      const { sessionId } = demoBusinessViewQuerySchema.parse(req.query);
+      await demoInvites.check(limitStoreOf(req), {
+        code: req.get(DEMO_CODE_HEADER),
+        kind: 'bot',
+        who: byIp(req),
+      });
+      res.set('Cache-Control', 'no-store').json(await demoChat.businessView(sessionId));
     },
   );
   return router;

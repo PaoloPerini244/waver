@@ -1,8 +1,10 @@
 import {
   DEMO_CODE_HEADER,
   demoAccessResponseSchema,
+  demoBusinessViewSchema,
   demoChatResponseSchema,
   type DemoAccessResponse,
+  type DemoBusinessView,
   type DemoChatRequest,
   type DemoChatResponse,
 } from '@waver/shared';
@@ -52,3 +54,29 @@ export function sendDemoChat(code: string, body: DemoChatRequest): Promise<DemoC
     headers: { [DEMO_CODE_HEADER]: code },
   });
 }
+
+/** Panel «Lo que ve el negocio»: la agenda real de la demo (no gasta mensajes). */
+export function getDemoBusinessView(code: string, sessionId: string): Promise<DemoBusinessView> {
+  return apiRequest(`/demo/business-view?sessionId=${encodeURIComponent(sessionId)}`, {
+    schema: demoBusinessViewSchema,
+    headers: { [DEMO_CODE_HEADER]: code },
+  });
+}
+
+const SESSION_KEY = 'waver.botSession';
+
+/** Una sesión por pestaña: el bot la usa para el historial y los turnos de la conversación. */
+export function botSessionId(): string {
+  try {
+    const saved = sessionStorage.getItem(SESSION_KEY);
+    if (saved) return saved;
+    const id = crypto.randomUUID();
+    sessionStorage.setItem(SESSION_KEY, id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
+/** Clave del panel «Lo que ve el negocio» (se refresca después de cada respuesta del bot). */
+export const businessViewKey = (session: string) => ['demo-business-view', session] as const;

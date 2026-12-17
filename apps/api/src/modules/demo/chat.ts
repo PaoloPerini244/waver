@@ -1,8 +1,20 @@
-import type { DemoChatRequest, DemoChatResponse } from '@waver/shared';
+import {
+  demoSlug,
+  type DemoBusinessView,
+  type DemoChatRequest,
+  type DemoChatResponse,
+} from '@waver/shared';
 import { sql, type Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from '../../db/schema.ts';
-import { respond, type BotData, type BotReply, type LlmClient } from '../bot/bot.ts';
+import {
+  respond,
+  type BotCustomer,
+  type BotData,
+  type BotReply,
+  type BotSession,
+  type LlmClient,
+} from '../bot/bot.ts';
 import { BUDGET_REPLY, spentToday } from '../bot/budget.ts';
 
 // Chat de `/probar` (copiado del `demo-chat` de Fasttrack, adaptado): el bot desde la web, sin
@@ -21,6 +33,8 @@ export interface DemoChatDeps {
   maxPerSession: number;
   logger?: Logger;
   now?: () => Date;
+  /** Negocio del panel «Lo que ve el negocio» (el mismo de `data`). */
+  slug?: string;
 }
 
 export const SESSION_CAP_REPLY =
@@ -30,9 +44,137 @@ export const LLM_DOWN_REPLY =
 
 export type DemoChat = ReturnType<typeof createDemoChat>;
 
+/** Lo que el botón «dijo» por el visitante (queda en el historial). */
+const BUTTON_TEXT: Record<string, string> = { reservar: 'Sí, reservar', no: 'No' };
+
+/** Estado de la conversación en la base: datos del cliente y turnos propuestos. */
+export function botSession(db: Kysely<Database>, id: string): BotSession {
+  return {
+    id,
+    async customer() {
+      const row = await db
+        .selectFrom('bot_sessions')
+        .select('customer')
+        .where('id', '=', id)
+        .executeTakeFirst();
+      return (row?.customer as BotCustomer | null | undefined) ?? null;
+    },
+    async saveCustomer(customer) {
+      await db
+        .updateTable('bot_sessions')
+        .set({ customer: JSON.stringify(customer) })
+        .where('id', '=', id)
+        .execute();
+    },
+    async propose({ serviceId, resourceId, startsAt }) {
+      // El número sale de la base: dos pedidos a la vez de la misma pestaña chocan en la clave.
+      const row = await db
+        .insertInto('bot_proposals')
+        .columns(['session_id', 'n', 'service_id', 'resource_id', 'starts_at'])
+        .expression((eb) =>
+          eb
+            .selectFrom('bot_proposals')
+            .select([
+              sql<string>`${id}::uuid`.as('session_id'),
+              sql<number>`coalesce(max(n), 0) + 1`.as('n'),
+              sql<string>`${serviceId}::uuid`.as('service_id'),
+              sql<string>`${resourceId}::uuid`.as('resource_id'),
+              sql<Date>`${new Date(startsAt)}::timestamptz`.as('starts_at'),
+            ])
+            .where('session_id', '=', id),
+        )
+        .returning('n')
+        .executeTakeFirstOrThrow();
+      return row.n;
+    },
+    async proposal(n) {
+      const row = await db
+        .selectFrom('bot_proposals')
+        .select(['service_id', 'resource_id', 'starts_at', 'booking_id'])
+        .where('session_id', '=', id)
+        .where('n', '=', n)
+        .executeTakeFirst();
+      return row
+        ? {
+            serviceId: row.service_id,
+            resourceId: row.resource_id,
+            startsAt: row.starts_at.toISOString(),
+            bookingId: row.booking_id,
+          }
+        : null;
+    },
+    async markBooked(n, bookingId) {
+      await db
+        .updateTable('bot_proposals')
+        .set({ booking_id: bookingId })
+        .where('session_id', '=', id)
+        .where('n', '=', n)
+        .execute();
+    },
+  };
+}
+
+const VIEW_DAYS = 7;
+const VIEW_LIMIT = 100;
+
+/** «Ana P.»: nombre de pila e inicial del apellido. */
+export function shortName(name: string): string {
+  const [first = '', ...rest] = name.trim().split(/\s+/);
+  const initial = rest.at(-1)?.[0];
+  return initial ? `${first} ${initial.toUpperCase()}.` : first;
+}
 export function createDemoChat(deps: DemoChatDeps) {
   const { db } = deps;
+  const slug = deps.slug ?? demoSlug;
   return {
+    /**
+     * Panel «Lo que ve el negocio»: la agenda real de la demo de hoy a 7 días, sin datos
+     * personales (nombre de pila e inicial), con los turnos de esta conversación marcados.
+     */
+    async businessView(sessionId: string): Promise<DemoBusinessView> {
+      const now = deps.now?.() ?? new Date();
+      const { timezone } = await deps.data.business();
+      const rows = await db
+        .selectFrom('bookings as b')
+        .innerJoin('businesses as biz', 'biz.id', 'b.business_id')
+        .innerJoin('resources as r', 'r.id', 'b.resource_id')
+        .leftJoin('business_customers as c', 'c.id', 'b.business_customer_id')
+        .leftJoin('bot_proposals as p', (j) =>
+          j.onRef('p.booking_id', '=', 'b.id').on('p.session_id', '=', sessionId),
+        )
+        .select([
+          'b.starts_at',
+          'b.ends_at',
+          'b.service_name',
+          'b.status',
+          'r.name as resource',
+          'c.name as customer',
+          'p.n',
+        ])
+        .where('biz.slug', '=', slug)
+        .where(
+          'b.starts_at',
+          '>=',
+          sql<Date>`(date_trunc('day', ${now}::timestamptz at time zone ${timezone}) at time zone ${timezone})`,
+        )
+        .where('b.starts_at', '<', new Date(now.getTime() + VIEW_DAYS * 86_400_000))
+        .orderBy('b.starts_at')
+        .limit(VIEW_LIMIT)
+        .execute();
+      return {
+        timezone,
+        bookings: rows.map((r) => ({
+          startsAt: r.starts_at.toISOString(),
+          endsAt: r.ends_at.toISOString(),
+          service: r.service_name,
+          resource: r.resource,
+          customer: shortName(r.customer ?? 'Cliente'),
+          status: r.status.toUpperCase() as Uppercase<typeof r.status>,
+          chatTurn: r.n,
+        })),
+      };
+    },
+
     async send(req: DemoChatRequest, inviteId: string): Promise<DemoChatResponse> {
       await db
         .insertInto('bot_sessions')
@@ -52,20 +194,33 @@ export function createDemoChat(deps: DemoChatDeps) {
       }
       const remaining = deps.maxPerSession - count - 1;
       const { timezone } = await deps.data.business();
-      const spent = await spentToday(db, timezone);
+      // Los botones no llaman a la IA: no cuentan para el tope de gasto.
+      const spent = req.choice ? 0 : await spentToday(db, timezone);
       if (spent >= deps.budgetUsd) {
         deps.logger?.warn({ spent, limitUsd: deps.budgetUsd }, 'Tope diario de la IA');
         return { reply: { kind: 'text', body: BUDGET_REPLY }, remaining };
       }
       const inbound = await db
         .insertInto('bot_messages')
-        .values({ session_id: req.sessionId, direction: 'in', body: req.text })
+        .values({
+          session_id: req.sessionId,
+          direction: 'in',
+          body: req.choice
+            ? (BUTTON_TEXT[req.choice.split(':')[0] ?? ''] ?? 'No')
+            : (req.text ?? ''),
+        })
         .returning('id')
         .executeTakeFirstOrThrow();
 
       const result = await respond(
-        { llm: deps.llm, model: deps.model, data: deps.data, ...(deps.now && { now: deps.now }) },
-        { history: previous, text: req.text },
+        {
+          llm: deps.llm,
+          model: deps.model,
+          data: deps.data,
+          session: botSession(db, req.sessionId),
+          ...(deps.now && { now: deps.now }),
+        },
+        { history: previous, text: req.text ?? '', choice: req.choice },
       ).catch((error: unknown) => {
         // La IA caída o sin cuota: se contesta igual (y queda en el log), sin un 500 en la demo.
         deps.logger?.error({ err: error }, 'El bot del chat de /probar falló');
@@ -83,7 +238,7 @@ export function createDemoChat(deps: DemoChatDeps) {
           created_at: sql<Date>`now() + interval '1 millisecond'`,
         })
         .execute();
-      if (result) {
+      if (result && result.usage.rounds > 0) {
         const { usage } = result;
         await db
           .insertInto('llm_usage')

@@ -42,7 +42,12 @@ const data: BotData = {
       resources: [],
     }),
   availability: () =>
-    Promise.resolve({ timezone: TZ, slots: [{ startsAt: '2026-12-17T13:00:00Z' }] }),
+    Promise.resolve({
+      timezone: TZ,
+      slots: [{ startsAt: '2026-12-17T13:00:00Z', resourceIds: [serviceId] }],
+    }),
+  customFields: () => Promise.resolve([]),
+  book: () => Promise.reject(new Error('estos tests no reservan')),
 };
 
 function app(overrides: { llm?: LlmClient; maxPerSession?: number; noBot?: boolean } = {}) {

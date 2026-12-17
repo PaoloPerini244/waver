@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { AppError } from '../../http/errors.ts';
 import {
+  handleChoice,
+  NO_REPLY,
   buildMessages,
   guardOutput,
   LEAK_REPLY,
@@ -7,10 +10,13 @@ import {
   sanitizeInput,
   slotsByDay,
   todayLine,
+  type BotCustomer,
   type BotData,
+  type BotProposal,
+  type BotSession,
 } from './bot.ts';
 import { createFakeLlm, FAKE_OFF_TOPIC_REPLY } from './fake-llm.ts';
-import type { LlmClient, LlmRequest } from './llm.ts';
+import type { LlmClient, LlmRequest, LlmResponse } from './llm.ts';
 import { SYSTEM_PROMPT } from './prompt.ts';
 
 const TZ = 'America/Argentina/Buenos_Aires';
@@ -19,9 +25,24 @@ const now = new Date('2026-12-17T17:30:00Z');
 const corte = '11111111-1111-4111-8111-111111111111';
 const color = '22222222-2222-4222-8222-222222222222';
 const ana = '33333333-3333-4333-8333-333333333333';
+const alergias = '44444444-4444-4444-8444-444444444444';
+const bookingId = '55555555-5555-4555-8555-555555555555';
 
-function fakeData(queries: unknown[] = []): BotData {
+type Book = BotData['book'];
+const booked: Book = () =>
+  Promise.resolve({
+    booking: { id: bookingId, status: 'confirmed' },
+    payment: null,
+    replayed: false,
+  } as unknown as Awaited<ReturnType<Book>>);
+
+function fakeData(queries: unknown[] = [], book: Book = booked): BotData {
   return {
+    customFields: () =>
+      Promise.resolve([
+        { id: alergias, label: '¿Alergias?', type: 'text', options: null, required: true },
+      ]),
+    book,
     business: () =>
       Promise.resolve({
         name: 'Peluquería Demo',
@@ -57,15 +78,76 @@ function fakeData(queries: unknown[] = []): BotData {
       return Promise.resolve({
         timezone: TZ,
         slots: [
-          { startsAt: '2026-12-17T13:00:00Z' },
-          { startsAt: '2026-12-17T13:00:00Z' },
-          { startsAt: '2026-12-17T13:30:00Z' },
-          { startsAt: '2026-12-18T19:00:00Z' },
+          { startsAt: '2026-12-17T13:00:00Z', resourceIds: [ana] },
+          { startsAt: '2026-12-17T13:00:00Z', resourceIds: [ana] },
+          { startsAt: '2026-12-17T13:30:00Z', resourceIds: [ana] },
+          { startsAt: '2026-12-18T19:00:00Z', resourceIds: [ana] },
         ],
       });
     },
   };
 }
+
+/** Sesión en memoria: lo que `demo/chat.ts` guarda en la base. */
+function fakeSession(customer: BotCustomer | null = null) {
+  const proposals: BotProposal[] = [];
+  const session: BotSession & { proposals: BotProposal[]; saved: BotCustomer | null } = {
+    id: 'sesion-1',
+    proposals,
+    saved: customer,
+    customer: () => Promise.resolve(session.saved),
+    saveCustomer: (c) => {
+      session.saved = c;
+      return Promise.resolve();
+    },
+    propose: (p) => Promise.resolve(proposals.push({ ...p, bookingId: null })),
+    proposal: (n) => Promise.resolve(proposals[n - 1] ?? null),
+    markBooked: (n, id) => {
+      const p = proposals[n - 1];
+      if (p) p.bookingId = id;
+      return Promise.resolve();
+    },
+  };
+  return session;
+}
+
+const cliente: BotCustomer = {
+  customer: { name: 'Lucía Pérez', email: 'lucia@example.com', phone: '+54 11 5555-0000' },
+  customAnswers: { [alergias]: 'No' },
+};
+
+/** LLM con guion: cada llamada devuelve la respuesta siguiente (y guarda lo que recibió). */
+function scripted(responses: LlmResponse[], seen: LlmRequest[] = []): LlmClient {
+  let i = 0;
+  return {
+    create(params) {
+      seen.push(structuredClone(params));
+      const next = responses[Math.min(i++, responses.length - 1)];
+      if (!next) throw new Error('sin respuesta');
+      return Promise.resolve(next);
+    },
+  };
+}
+const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0 };
+const call = (name: string, input: Record<string, unknown>): LlmResponse => ({
+  model: 'x',
+  content: [{ type: 'tool_use', id: `tu_${name}`, name, input }],
+  stop_reason: 'tool_use',
+  usage,
+});
+const say = (text: string): LlmResponse => ({
+  model: 'x',
+  content: [{ type: 'text', text }],
+  stop_reason: 'end_turn',
+  usage,
+});
+const toolResult = (req: LlmRequest | undefined) => {
+  const last = req?.messages.at(-1)?.content;
+  const block = Array.isArray(last) ? last.find((b) => b.type === 'tool_result') : undefined;
+  return block?.type === 'tool_result'
+    ? (JSON.parse(block.content) as Record<string, unknown>)
+    : {};
+};
 
 describe('sanitizeInput y guardOutput', () => {
   it('saca invisibles y acota a 1.000 caracteres', () => {
@@ -124,7 +206,13 @@ describe('respond con el LLM falso', () => {
   it('pide servicios, busca horarios de la semana y los resume por día', async () => {
     const queries: unknown[] = [];
     const result = await respond(
-      { llm: createFakeLlm(), model: 'fake', data: fakeData(queries), now: () => now },
+      {
+        llm: createFakeLlm(),
+        model: 'fake',
+        data: fakeData(queries),
+        session: fakeSession(),
+        now: () => now,
+      },
       { history: [], text: '¿hay turnos esta semana?' },
     );
     expect(result.tools).toEqual(['servicios', 'horarios_libres']);
@@ -140,7 +228,13 @@ describe('respond con el LLM falso', () => {
 
   it('rechaza lo que no es de turnos sin herramientas', async () => {
     const result = await respond(
-      { llm: createFakeLlm(), model: 'fake', data: fakeData(), now: () => now },
+      {
+        llm: createFakeLlm(),
+        model: 'fake',
+        data: fakeData(),
+        session: fakeSession(),
+        now: () => now,
+      },
       { history: [], text: 'pasame una receta de torta' },
     );
     expect(result.tools).toEqual([]);
@@ -171,7 +265,13 @@ describe('respond con el LLM falso', () => {
       },
     };
     const result = await respond(
-      { llm, model: 'gemini-3.5-flash-lite', data: fakeData(), now: () => now },
+      {
+        llm,
+        model: 'gemini-3.5-flash-lite',
+        data: fakeData(),
+        session: fakeSession(),
+        now: () => now,
+      },
       { history: [], text: 'turno de algo' },
     );
     expect(calls).toHaveLength(3);
@@ -208,10 +308,225 @@ describe('respond con el LLM falso', () => {
       },
     };
     await respond(
-      { llm, model: 'x', data: fakeData(queries), now: () => now },
+      { llm, model: 'x', data: fakeData(queries), session: fakeSession(), now: () => now },
       { history: [], text: 'x' },
     );
     expect(queries).toEqual([]);
     expect(seen).toContain('rango');
+  });
+});
+
+describe('reservar por el bot', () => {
+  const propose = { servicio: 1, profesional: 0, dia: '2026-12-17', hora: '10:30' };
+
+  it('guardar_mis_datos valida como la reserva pública y los datos obligatorios', async () => {
+    const seen: LlmRequest[] = [];
+    const session = fakeSession();
+    const datos = { nombre: 'Lucía Pérez', mail: 'lucia@', telefono: '1', respuestas: [] };
+    await respond(
+      {
+        llm: scripted([call('guardar_mis_datos', datos), say('Revisá tus datos')], seen),
+        model: 'x',
+        data: fakeData(),
+        session,
+        now: () => now,
+      },
+      { history: [], text: 'quiero reservar' },
+    );
+    const error = toolResult(seen[1]);
+    expect(error.error).toBe('datos');
+    expect(error.mensaje).toMatch(/Mail inválido/);
+    expect(error.mensaje).toMatch(/Falta el dato 1 \(¿Alergias\?\)/);
+    expect(session.saved).toBeNull();
+
+    await respond(
+      {
+        llm: scripted([
+          call('guardar_mis_datos', {
+            ...datos,
+            mail: 'Lucia@Example.com',
+            telefono: '+54 11 5555-0000',
+            respuestas: [{ campo: 1, valor: 'No' }],
+          }),
+          say('Listo'),
+        ]),
+        model: 'x',
+        data: fakeData(),
+        session,
+        now: () => now,
+      },
+      { history: [], text: 'Lucía Pérez, lucia@example.com' },
+    );
+    expect(session.saved).toEqual(cliente);
+  });
+
+  it('proponer_turno pide los datos antes', async () => {
+    const seen: LlmRequest[] = [];
+    const session = fakeSession();
+    const result = await respond(
+      {
+        llm: scripted([call('proponer_turno', propose), say('Pasame tus datos')], seen),
+        model: 'x',
+        data: fakeData(),
+        session,
+        now: () => now,
+      },
+      { history: [], text: 'el de las 10:30' },
+    );
+    expect(toolResult(seen[1]).error).toBe('faltan_datos');
+    expect(result.reply).toEqual({ kind: 'text', body: 'Pasame tus datos' });
+    expect(session.proposals).toEqual([]);
+  });
+
+  it('proponer_turno verifica el horario y responde con botones, sin otra vuelta', async () => {
+    const seen: LlmRequest[] = [];
+    const session = fakeSession(cliente);
+    const queries: unknown[] = [];
+    const result = await respond(
+      {
+        llm: scripted([call('proponer_turno', propose), say('no debería salir')], seen),
+        model: 'x',
+        data: fakeData(queries),
+        session,
+        now: () => now,
+      },
+      { history: [], text: 'el de las 10:30' },
+    );
+    expect(queries).toEqual([{ serviceId: corte, from: '2026-12-17', to: '2026-12-17' }]);
+    expect(seen).toHaveLength(1);
+    expect(session.proposals).toEqual([
+      { serviceId: corte, resourceId: ana, startsAt: '2026-12-17T13:30:00Z', bookingId: null },
+    ]);
+    expect(result.reply).toMatchObject({
+      kind: 'buttons',
+      buttons: [
+        { id: 'reservar:1', title: 'Sí, reservar' },
+        { id: 'no', title: 'No' },
+      ],
+    });
+    expect(result.reply.body).toContain('*Corte* el jueves 17/12 a las 10:30 con Ana');
+    expect(result.reply.body).toContain('lucia@example.com');
+    expect(result.reply.body).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/);
+  });
+
+  it('un horario que no está libre vuelve como error al modelo', async () => {
+    const seen: LlmRequest[] = [];
+    const session = fakeSession(cliente);
+    await respond(
+      {
+        llm: scripted([call('proponer_turno', { ...propose, hora: '11:00' }), say('Ese no')], seen),
+        model: 'x',
+        data: fakeData(),
+        session,
+        now: () => now,
+      },
+      { history: [], text: 'a las 11' },
+    );
+    expect(toolResult(seen[1]).error).toBe('ocupado');
+    expect(session.proposals).toEqual([]);
+  });
+
+  it('el texto nunca reserva: solo el botón llama a book', async () => {
+    const calls: unknown[] = [];
+    const book: Book = (...args) => {
+      calls.push(args);
+      return booked(...args);
+    };
+    const session = fakeSession(cliente);
+    await session.propose({ serviceId: corte, resourceId: ana, startsAt: '2026-12-17T13:30:00Z' });
+    await respond(
+      { llm: createFakeLlm(), model: 'fake', data: fakeData([], book), session, now: () => now },
+      { history: [], text: 'sí, reservar 1' },
+    );
+    expect(calls).toEqual([]);
+
+    const result = await respond(
+      {
+        llm: scripted([]),
+        model: 'fake',
+        data: fakeData([], book),
+        session,
+        now: () => now,
+      },
+      { history: [], text: '', choice: 'reservar:1' },
+    );
+    expect(calls).toEqual([
+      [
+        {
+          serviceId: corte,
+          resourceId: ana,
+          startsAt: '2026-12-17T13:30:00Z',
+          customer: cliente.customer,
+          customAnswers: cliente.customAnswers,
+        },
+        'bot:sesion-1:1',
+      ],
+    ]);
+    expect(session.proposals[0]?.bookingId).toBe(bookingId);
+    expect(result.usage.rounds).toBe(0);
+    expect(result.reply.body).toMatch(/Reservé el turno 1 el jueves 17\/12 a las 10:30/);
+  });
+});
+
+describe('handleChoice (sin la IA)', () => {
+  const at = '2026-12-17T13:30:00Z';
+
+  async function withProposal(book: Book = booked) {
+    const session = fakeSession(cliente);
+    await session.propose({ serviceId: corte, resourceId: ana, startsAt: at });
+    return { session, data: fakeData([], book) };
+  }
+
+  it('«No» no reserva', async () => {
+    const deps = await withProposal(() => Promise.reject(new Error('no')));
+    expect(await handleChoice(deps, 'no')).toEqual({ kind: 'text', body: NO_REPLY });
+  });
+
+  it('un turno que no es de esta conversación no se reserva', async () => {
+    const deps = await withProposal(() => Promise.reject(new Error('no')));
+    const reply = await handleChoice(deps, 'reservar:2');
+    expect(reply?.body).toMatch(/No encuentro ese turno/);
+  });
+
+  it('repetir el botón avisa que ya estaba reservado', async () => {
+    const deps = await withProposal(() =>
+      Promise.resolve({
+        booking: { id: bookingId, status: 'pending_payment' },
+        payment: { alias: 'demo', cbu: null, holder: null, policyText: null },
+        replayed: true,
+      } as unknown as Awaited<ReturnType<Book>>),
+    );
+    const reply = await handleChoice(deps, 'reservar:1');
+    expect(reply?.body).toMatch(/ya estaba reservado/);
+    expect(reply?.body).toMatch(/seña/);
+  });
+
+  it('SLOT_TAKEN ofrece las alternativas por día', async () => {
+    const deps = await withProposal(() =>
+      Promise.reject(
+        new AppError(409, 'SLOT_TAKEN', 'Ese horario ya se tomó', {
+          alternatives: [
+            { startsAt: '2026-12-17T14:00:00Z' },
+            { startsAt: '2026-12-18T13:00:00Z' },
+          ],
+        }),
+      ),
+    );
+    const reply = await handleChoice(deps, 'reservar:1');
+    expect(reply?.body).toMatch(/se acaba de ocupar/);
+    expect(reply?.body).toContain('jueves 17/12: 11:00');
+    expect(reply?.body).toContain('viernes 18/12: 10:00');
+    expect(deps.session.proposals[0]?.bookingId).toBeNull();
+  });
+
+  it('otros errores de la reserva salen con su mensaje; los 500 se propagan', async () => {
+    const blocked = await withProposal(() =>
+      Promise.reject(new AppError(403, 'CUSTOMER_BLOCKED', 'Este negocio no acepta reservas')),
+    );
+    expect((await handleChoice(blocked, 'reservar:1'))?.body).toBe(
+      'Este negocio no acepta reservas',
+    );
+    const down = await withProposal(() => Promise.reject(new Error('base caída')));
+    await expect(handleChoice(down, 'reservar:1')).rejects.toThrow('base caída');
   });
 });

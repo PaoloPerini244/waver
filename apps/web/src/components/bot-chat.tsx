@@ -8,7 +8,6 @@ import { isDemoCodeError, sendDemoChat } from '../api/demo-access.ts';
 // Chat de `/probar` (copiado del de Fasttrack, adaptado): una sesión por pestaña en
 // sessionStorage; cada mensaje gasta uno de la invitación.
 
-const SESSION_KEY = 'waver.botSession';
 const MAX_CHARS = 1000;
 const SUGGESTIONS = [
   '¿Tenés turno para el jueves que viene?',
@@ -16,20 +15,7 @@ const SUGGESTIONS = [
   '¿Cuánto sale un corte?',
 ];
 const WELCOME =
-  '¡Hola! Soy el asistente de la peluquería de la demo. Te digo servicios, precios y horarios libres. ¿Qué turno buscás?';
-
-/** Una sesión por pestaña: el bot la usa para el historial de la conversación. */
-function sessionId(): string {
-  try {
-    const saved = sessionStorage.getItem(SESSION_KEY);
-    if (saved) return saved;
-    const id = crypto.randomUUID();
-    sessionStorage.setItem(SESSION_KEY, id);
-    return id;
-  } catch {
-    return crypto.randomUUID();
-  }
-}
+  '¡Hola! Soy el asistente de la peluquería de la demo. Te digo servicios, precios y horarios libres, y te reservo el turno. ¿Qué turno buscás?';
 
 /** El bot marca la negrita con asteriscos: `*negrita*`. */
 function formatted(body: string): ReactNode {
@@ -43,29 +29,51 @@ function formatted(body: string): ReactNode {
 interface Message {
   from: 'bot' | 'me';
   body: string;
+  /** Botones de la respuesta («Sí, reservar» / «No»): los resuelve el backend sin la IA. */
+  buttons?: { id: string; title: string }[];
 }
+
+type Outgoing = { text: string } | { choice: string; title: string };
 
 export function BotChat({
   code,
+  session,
   remaining: initialRemaining,
   onCodeRejected,
+  onReply,
 }: {
   code: string;
+  session: string;
   remaining: number;
   /** La API rechazó el código (venció, se gastó o lo revocaron). */
   onCodeRejected: (message: string) => void;
+  /** Después de cada respuesta (el panel del negocio se refresca). */
+  onReply?: () => void;
 }) {
   const { token } = theme.useToken();
-  const [session] = useState(sessionId);
   const [messages, setMessages] = useState<Message[]>([{ from: 'bot', body: WELCOME }]);
   const [text, setText] = useState('');
   const [remaining, setRemaining] = useState(initialRemaining);
   const logRef = useRef<HTMLDivElement>(null);
 
   const chat = useMutation({
-    mutationFn: (message: string) => sendDemoChat(code, { sessionId: session, text: message }),
+    mutationFn: (out: Outgoing) =>
+      sendDemoChat(
+        code,
+        'choice' in out
+          ? { sessionId: session, choice: out.choice }
+          : { sessionId: session, text: out.text },
+      ),
     onSuccess: ({ reply, remaining: left }: DemoChatResponse) => {
-      setMessages((all) => [...all, { from: 'bot', body: reply.body }]);
+      setMessages((all) => [
+        ...all,
+        {
+          from: 'bot',
+          body: reply.body,
+          ...(reply.kind === 'buttons' && { buttons: reply.buttons }),
+        },
+      ]);
+      onReply?.();
       // El tope de la invitación y el de la conversación: se muestra el menor.
       setRemaining((before) => Math.min(before - 1, left));
     },
@@ -84,25 +92,51 @@ export function BotChat({
     if (!clean || done || chat.isPending) return;
     setMessages((all) => [...all, { from: 'me', body: clean }]);
     setText('');
-    chat.mutate(clean);
+    chat.mutate({ text: clean });
   };
+  const choose = (button: { id: string; title: string }) => {
+    if (done || chat.isPending) return;
+    setMessages((all) => [...all, { from: 'me', body: button.title }]);
+    chat.mutate({ choice: button.id, title: button.title });
+  };
+  const last = messages.length - 1;
 
   const bubble = (m: Message, i: number) => (
     <Flex key={i} gap="small" justify={m.from === 'me' ? 'flex-end' : 'flex-start'}>
       {m.from === 'bot' && <Avatar size="small" icon={<RobotOutlined />} />}
-      <div
-        style={{
-          maxWidth: '80%',
-          padding: '8px 12px',
-          borderRadius: token.borderRadiusLG,
-          whiteSpace: 'pre-wrap',
-          overflowWrap: 'anywhere',
-          background: m.from === 'me' ? token.colorPrimary : token.colorFillTertiary,
-          color: m.from === 'me' ? token.colorTextLightSolid : token.colorText,
-        }}
+      <Flex
+        vertical
+        gap="small"
+        align={m.from === 'me' ? 'flex-end' : 'flex-start'}
+        style={{ maxWidth: '80%' }}
       >
-        {formatted(m.body)}
-      </div>
+        <div
+          style={{
+            padding: '8px 12px',
+            borderRadius: token.borderRadiusLG,
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            background: m.from === 'me' ? token.colorPrimary : token.colorFillTertiary,
+            color: m.from === 'me' ? token.colorTextLightSolid : token.colorText,
+          }}
+        >
+          {formatted(m.body)}
+        </div>
+        {m.buttons && i === last && (
+          <Space wrap>
+            {m.buttons.map((b, j) => (
+              <Button
+                key={b.id}
+                type={j === 0 ? 'primary' : 'default'}
+                disabled={done || chat.isPending}
+                onClick={() => choose(b)}
+              >
+                {b.title}
+              </Button>
+            ))}
+          </Space>
+        )}
+      </Flex>
     </Flex>
   );
 

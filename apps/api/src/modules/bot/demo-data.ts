@@ -1,4 +1,4 @@
-import { demoSlug } from '@waver/shared';
+import { createBookingInputSchema, demoSlug } from '@waver/shared';
 import { AppError } from '../../http/errors.ts';
 import type { BookingsService } from '../bookings/service.ts';
 import type { BusinessesService } from '../businesses/service.ts';
@@ -29,6 +29,15 @@ export function createDemoBotData({
   };
   return {
     business,
+    async customFields() {
+      return (await catalog.publicCatalog((await business()).id)).customFields;
+    },
+    // Las mismas validaciones, el mismo mail y el mismo doble turno que la reserva pública.
+    book: (input, idempotencyKey) =>
+      bookings.create(
+        createBookingInputSchema.parse({ ...input, businessSlug: slug }),
+        idempotencyKey,
+      ),
     async catalog() {
       return catalog.publicCatalog((await business()).id);
     },

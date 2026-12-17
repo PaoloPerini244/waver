@@ -28,6 +28,12 @@ export const cronSecret = 'c'.repeat(32);
 export const relaxedLimits = relaxedAuthLimits;
 
 /** La API entera con dependencias de prueba (mails en memoria, almacenamiento en memoria). */
+export interface DemoServices {
+  businesses: ReturnType<typeof createBusinessesService>;
+  catalog: ReturnType<typeof createCatalogService>;
+  bookings: ReturnType<typeof createBookingsService>;
+}
+
 export function buildTestApp(deps: {
   db: Kysely<Database>;
   queue: JobQueue;
@@ -42,7 +48,8 @@ export function buildTestApp(deps: {
   requireAdminMfa?: boolean;
   /** Crear cuenta pide código (apagado salvo en los tests de invitaciones). */
   requireSignupInvite?: boolean;
-  demoChat?: DemoChat;
+  /** El chat del bot; como función, con los servicios de la app (para reservar de verdad). */
+  demoChat?: DemoChat | ((services: DemoServices) => DemoChat);
   /** Mails del panel de la plataforma (`PLATFORM_ADMINS`). */
   platformAdmins?: string[];
 }) {
@@ -63,11 +70,16 @@ export function buildTestApp(deps: {
     storage: deps.storage,
     ...(deps.now && { now: deps.now }),
   });
+  const catalog = createCatalogService({ db });
+  const demoChat =
+    typeof deps.demoChat === 'function'
+      ? deps.demoChat({ businesses, catalog, bookings })
+      : deps.demoChat;
   const app = createApp({
     logger,
     accounts,
     businesses,
-    catalog: createCatalogService({ db }),
+    catalog,
     availability: createAvailabilityService({ db }),
     bookings,
     payments,
@@ -93,7 +105,7 @@ export function buildTestApp(deps: {
     platformAdmins: deps.platformAdmins ?? [],
     demoInvites: createDemoInvites({ db }),
     requireSignupInvite: deps.requireSignupInvite ?? false,
-    demoChat: deps.demoChat,
+    demoChat,
     checkDatabase: () => checkDatabase(db),
   });
   return {

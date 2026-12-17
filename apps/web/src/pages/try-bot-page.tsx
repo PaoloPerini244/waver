@@ -1,18 +1,29 @@
 import { RobotOutlined } from '@ant-design/icons';
 import type { DemoAccessResponse } from '@waver/shared';
-import { useMutation } from '@tanstack/react-query';
-import { Alert, Button, Flex, Form, Input, Space, Spin, Typography } from 'antd';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Alert, Button, Flex, Form, Grid, Input, Space, Spin, Tabs, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { checkDemoCode, getDemoCode, isDemoCodeError, setDemoCode } from '../api/demo-access.ts';
+import {
+  botSessionId,
+  businessViewKey,
+  checkDemoCode,
+  getDemoCode,
+  isDemoCodeError,
+  setDemoCode,
+} from '../api/demo-access.ts';
 import { AuthCard } from '../components/auth-card.tsx';
 import { BotChat } from '../components/bot-chat.tsx';
+import { BusinessViewPanel } from '../components/business-view-panel.tsx';
 
 /**
- * `/probar`: el bot de turnos con IA, solo con código de invitación: la compuerta y el chat (el
- * panel «Lo que ve el negocio» llega en el Hito 3 de la ficha del bot).
+ * `/probar`: el bot de turnos con IA, solo con código de invitación: la compuerta, el chat y al
+ * lado el panel «Lo que ve el negocio» (en el celular, pestañas Chat / Negocio).
  */
 export function TryBotPage() {
+  const [session] = useState(botSessionId);
+  const queryClient = useQueryClient();
+  const screens = Grid.useBreakpoint();
   const [access, setAccess] = useState<DemoAccessResponse | null>(null);
   const [rejected, setRejected] = useState<string | null>(null);
   const check = useMutation({
@@ -37,15 +48,34 @@ export function TryBotPage() {
   }, []);
 
   if (access && code) {
+    const chat = (
+      <BotChat
+        code={code}
+        session={session}
+        remaining={access.remaining}
+        onCodeRejected={(message) => {
+          setDemoCode(null);
+          setAccess(null);
+          setRejected(message);
+        }}
+        onReply={() => void queryClient.invalidateQueries({ queryKey: businessViewKey(session) })}
+      />
+    );
+    const panel = <BusinessViewPanel code={code} session={session} />;
     return (
-      <Flex vertical gap="middle" style={{ maxWidth: 760, margin: '0 auto', padding: '24px 16px' }}>
+      <Flex
+        vertical
+        gap="middle"
+        style={{ maxWidth: 1200, margin: '0 auto', padding: '24px 16px' }}
+      >
         <Flex justify="space-between" align="center" gap="small" wrap>
           <div>
             <Typography.Title level={3} style={{ marginBottom: 4 }}>
               <RobotOutlined /> Probá el bot
             </Typography.Title>
             <Typography.Text type="secondary">
-              ¡Hola, {access.label}! Atiende por la peluquería de la demo con los horarios reales.
+              ¡Hola, {access.label}! Atiende por la peluquería de la demo con los horarios reales y
+              reserva de verdad: mirá cómo aparece el turno en la agenda del negocio.
             </Typography.Text>
           </div>
           <Space>
@@ -60,15 +90,19 @@ export function TryBotPage() {
             <Link to="/">Portada</Link>
           </Space>
         </Flex>
-        <BotChat
-          code={code}
-          remaining={access.remaining}
-          onCodeRejected={(message) => {
-            setDemoCode(null);
-            setAccess(null);
-            setRejected(message);
-          }}
-        />
+        {screens.lg ? (
+          <Flex gap="large" align="flex-start">
+            <div style={{ flex: 3, minWidth: 0 }}>{chat}</div>
+            <div style={{ flex: 2, minWidth: 0 }}>{panel}</div>
+          </Flex>
+        ) : (
+          <Tabs
+            items={[
+              { key: 'chat', label: 'Chat', children: chat },
+              { key: 'negocio', label: 'Negocio', children: panel, forceRender: true },
+            ]}
+          />
+        )}
       </Flex>
     );
   }

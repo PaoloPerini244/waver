@@ -374,6 +374,20 @@ export interface DemoInvitesTable {
 export interface BotSessionsTable {
   id: string;
   invite_id: string | null;
+  /** jsonb: datos del cliente que guardó el bot (`BotCustomer`). */
+  customer: ColumnType<unknown, string | null | undefined, string | null>;
+  created_at: DefaultTimestamp;
+}
+
+export interface BotProposalsTable {
+  session_id: string;
+  /** Número del turno en la conversación (lo que ve el modelo). */
+  n: number;
+  service_id: string;
+  resource_id: string;
+  starts_at: Date;
+  /** El turno reservado con «Sí, reservar». */
+  booking_id: string | null;
   created_at: DefaultTimestamp;
 }
 
@@ -409,6 +423,7 @@ export interface Database {
   demo_invites: DemoInvitesTable;
   bot_sessions: BotSessionsTable;
   bot_messages: BotMessagesTable;
+  bot_proposals: BotProposalsTable;
   llm_usage: LlmUsageTable;
   users: UsersTable;
   sessions: SessionsTable;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { bookingStatusSchema } from './bookings.ts';
 
 /**
  * Demo pública (🚀 Deploy › Demo pública): usuarios de prueba que se muestran en el login y en el
@@ -56,11 +57,19 @@ export type DemoAccessResponse = z.infer<typeof demoAccessResponseSchema>;
 /** Cabecera con el código de invitación en cada mensaje al bot (`POST /demo/chat`). */
 export const DEMO_CODE_HEADER = 'X-Demo-Code';
 
-/** Un mensaje al bot de `/probar`: la pestaña (sessionStorage) y el texto. */
-export const demoChatRequestSchema = z.object({
-  sessionId: z.uuid(),
-  text: z.string().trim().min(1).max(1000),
-});
+/** Botones del bot: los resuelve el backend sin la IA (`reservar:<turno>` o `no`). */
+export const botChoiceSchema = z.string().regex(/^(reservar:\d{1,3}|no)$/);
+
+/** Un mensaje al bot de `/probar`: la pestaña (sessionStorage) y el texto o el botón tocado. */
+export const demoChatRequestSchema = z
+  .object({
+    sessionId: z.uuid(),
+    text: z.string().trim().min(1).max(1000).optional(),
+    choice: botChoiceSchema.optional(),
+  })
+  .refine((r) => (r.text === undefined) !== (r.choice === undefined), {
+    message: 'Mandá un texto o un botón',
+  });
 export type DemoChatRequest = z.infer<typeof demoChatRequestSchema>;
 
 export const botButtonSchema = z.object({ id: z.string(), title: z.string() });
@@ -74,3 +83,24 @@ export const demoChatResponseSchema = z.object({
   remaining: z.number().int(),
 });
 export type DemoChatResponse = z.infer<typeof demoChatResponseSchema>;
+
+/** `GET /demo/business-view?sessionId=…`: la agenda de la demo que ve el negocio. */
+export const demoBusinessViewQuerySchema = z.object({ sessionId: z.uuid() });
+
+export const demoBusinessViewSchema = z.object({
+  timezone: z.string(),
+  bookings: z.array(
+    z.object({
+      startsAt: z.string(),
+      endsAt: z.string(),
+      service: z.string(),
+      resource: z.string(),
+      /** Nombre de pila e inicial: nunca el mail ni el teléfono. */
+      customer: z.string(),
+      status: bookingStatusSchema,
+      /** Número del turno en esta conversación, si lo reservó el bot acá. */
+      chatTurn: z.number().int().nullable(),
+    }),
+  ),
+});
+export type DemoBusinessView = z.infer<typeof demoBusinessViewSchema>;

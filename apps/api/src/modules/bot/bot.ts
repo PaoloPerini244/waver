@@ -1,4 +1,5 @@
-import { availabilityQuerySchema } from '@waver/shared';
+import { availabilityQuerySchema, bookingCustomerSchema, type CreatedBooking } from '@waver/shared';
+import { AppError } from '../../http/errors.ts';
 import type { LlmClient, LlmMessage, LlmToolResultBlock } from './llm.ts';
 import { costUsd, SYSTEM_PROMPT, TOOLS } from './prompt.ts';
 
@@ -35,13 +36,56 @@ export interface BotData {
     resourceId?: string | undefined;
     from: string;
     to: string;
-  }): Promise<{ timezone: string; slots: { startsAt: string }[] }>;
+  }): Promise<{ timezone: string; slots: { startsAt: string; resourceIds: string[] }[] }>;
+  /** Campos personalizados activos que pide la reserva pública. */
+  customFields(): Promise<
+    { id: string; label: string; type: string; options: string[] | null; required: boolean }[]
+  >;
+  /** Reserva como la página pública (`bookings.create`), idempotente por la clave. */
+  book(
+    input: {
+      serviceId: string;
+      resourceId: string;
+      startsAt: string;
+      customer: BotCustomer['customer'];
+      customAnswers: Record<string, string | number>;
+    },
+    idempotencyKey: string,
+  ): Promise<CreatedBooking & { replayed: boolean }>;
+}
+
+/** Lo que guarda `guardar_mis_datos`: lo mismo que pide la reserva pública. */
+export interface BotCustomer {
+  customer: { name: string; email: string; phone: string };
+  customAnswers: Record<string, string | number>;
+}
+
+export interface BotProposal {
+  serviceId: string;
+  resourceId: string;
+  startsAt: string;
+  bookingId: string | null;
+}
+
+/**
+ * Estado de la conversación del lado del servidor: los datos del cliente y los turnos propuestos
+ * (numerados). Los ids y el turno reservado nunca llegan al modelo.
+ */
+export interface BotSession {
+  id: string;
+  customer(): Promise<BotCustomer | null>;
+  saveCustomer(customer: BotCustomer): Promise<void>;
+  /** Guarda la propuesta y devuelve su número en la conversación. */
+  propose(proposal: Omit<BotProposal, 'bookingId'>): Promise<number>;
+  proposal(n: number): Promise<BotProposal | null>;
+  markBooked(n: number, bookingId: string): Promise<void>;
 }
 
 export interface BotDeps {
   llm: LlmClient;
   model: string;
   data: BotData;
+  session: BotSession;
   /** Vueltas con herramientas por mensaje; después, una última sin herramientas. */
   maxToolRounds?: number;
   now?: () => Date;
@@ -56,6 +100,8 @@ export interface BotInput {
   /** Mensajes anteriores de la conversación, del más viejo al más nuevo (sin el actual). */
   history: BotTurn[];
   text: string;
+  /** Botón tocado (`reservar:<n>` o `no`): lo resuelve el backend sin la IA. */
+  choice?: string | undefined;
 }
 
 export type BotReply =
@@ -174,13 +220,59 @@ export function slotsByDay(slots: { startsAt: string }[], timeZone: string) {
   return [...days].map(([fecha, horarios]) => ({ fecha, dia: fmtDay(fecha), horarios }));
 }
 
-// ── Herramientas: solo lectura y solo del negocio de la demo (`BotData`) ──
+// ── Herramientas: solo del negocio de la demo (`BotData`) y de esta conversación (`BotSession`) ──
+
+interface ToolContext {
+  data: BotData;
+  session: BotSession;
+  /** Lo deja proponer_turno: la respuesta pasa a ser el resumen con botones. */
+  confirmation?: BotReply;
+}
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Valida los datos como la reserva pública: nombre, mail, teléfono y campos obligatorios. */
+async function customerFrom(data: BotData, input: Record<string, unknown>): Promise<BotCustomer> {
+  const parsed = bookingCustomerSchema.safeParse({
+    name: input.nombre,
+    email: input.mail,
+    phone: input.telefono,
+  });
+  const issues = parsed.success ? [] : parsed.error.issues.map((i) => i.message);
+  const fields = await data.customFields();
+  const given = new Map<number, unknown>();
+  for (const r of Array.isArray(input.respuestas) ? input.respuestas : []) {
+    const { campo, valor } = (r ?? {}) as { campo?: unknown; valor?: unknown };
+    if (typeof campo === 'number') given.set(Math.trunc(campo), valor);
+  }
+  const customAnswers: Record<string, string | number> = {};
+  fields.forEach((field, i) => {
+    const raw = given.get(i + 1);
+    const value = typeof raw === 'string' ? raw.trim().slice(0, 500) : raw;
+    if (value === undefined || value === null || value === '') {
+      if (field.required) issues.push(`Falta el dato ${i + 1} (${field.label})`);
+      return;
+    }
+    if (field.type === 'number') {
+      const n = Number(value);
+      if (Number.isFinite(n)) customAnswers[field.id] = n;
+      else issues.push(`El dato ${i + 1} (${field.label}) tiene que ser un número`);
+    } else if (field.options?.length && !field.options.includes(String(value))) {
+      issues.push(
+        `El dato ${i + 1} (${field.label}) tiene que ser una de: ${field.options.join(', ')}`,
+      );
+    } else customAnswers[field.id] = String(value);
+  });
+  if (!parsed.success || issues.length) throw new BotToolError('datos', issues.join('. '));
+  return { customer: parsed.data, customAnswers };
+}
 
 async function runTool(
-  data: BotData,
+  ctx: ToolContext,
   name: string,
   input: Record<string, unknown>,
 ): Promise<unknown> {
+  const { data, session } = ctx;
   const str = (k: string) => (typeof input[k] === 'string' ? input[k] : '');
   const int = (k: string) => (typeof input[k] === 'number' ? Math.trunc(input[k]) : 0);
   switch (name) {
@@ -193,6 +285,13 @@ async function runTool(
         telefono: b.phone,
         moneda: b.currency,
         como_reservar: b.bookingInfoText,
+        datos_para_reservar: (await data.customFields()).map((f, i) => ({
+          numero: i + 1,
+          pregunta: f.label,
+          tipo: f.type,
+          opciones: f.options,
+          obligatorio: f.required,
+        })),
       };
     }
     case 'servicios': {
@@ -237,8 +336,139 @@ async function runTool(
         ? { servicio: service.name, dias }
         : { servicio: service.name, dias, nota: 'No hay horarios libres en esos días.' };
     }
+    case 'guardar_mis_datos': {
+      const saved = await customerFrom(data, input);
+      await session.saveCustomer(saved);
+      return { guardado: true, nombre: saved.customer.name, mail: saved.customer.email };
+    }
+    case 'proponer_turno': {
+      const customer = await session.customer();
+      if (!customer) {
+        throw new BotToolError(
+          'faltan_datos',
+          'Antes de proponer el turno pedile nombre, mail y teléfono (y los datos obligatorios) y usá guardar_mis_datos',
+        );
+      }
+      const [b, { services, resources }] = await Promise.all([data.business(), data.catalog()]);
+      const service = services[int('servicio') - 1];
+      if (!service) throw new BotToolError('servicio', 'No existe ese número de servicio');
+      const who = int('profesional');
+      const resource = who > 0 ? resources[who - 1] : undefined;
+      if (who > 0 && !resource?.serviceIds.includes(service.id)) {
+        throw new BotToolError('profesional', 'Ese profesional no hace ese servicio');
+      }
+      const date = str('dia');
+      const time = str('hora');
+      const query = availabilityQuerySchema.safeParse({
+        serviceId: service.id,
+        resourceId: resource?.id,
+        from: date,
+        to: date,
+      });
+      if (!query.success || !HHMM.test(time)) {
+        throw new BotToolError('horario', 'dia en AAAA-MM-DD y hora en HH:MM');
+      }
+      const { timezone, slots } = await data.availability(query.data);
+      const slot = slots.find((s) => {
+        const at = new Date(s.startsAt);
+        return localDate(at, timezone) === date && fmtTime(at, timezone) === time;
+      });
+      const resourceId = resource?.id ?? slot?.resourceIds[0];
+      if (!slot || !resourceId) {
+        throw new BotToolError(
+          'ocupado',
+          'Ese horario no está libre: buscá con horarios_libres y ofrecé otro',
+        );
+      }
+      const n = await session.propose({
+        serviceId: service.id,
+        resourceId,
+        startsAt: slot.startsAt,
+      });
+      const pro = resources.find((r) => r.id === resourceId)?.name;
+      ctx.confirmation = {
+        kind: 'buttons',
+        body: [
+          `Turno ${n}: *${service.name}* el ${fmtDate(new Date(slot.startsAt), timezone)} a las ${time}${pro ? ` con ${pro}` : ''} (${fmtPrice(service.priceCents, b.currency)}).`,
+          `A nombre de ${customer.customer.name} (${customer.customer.email}).`,
+          '¿Lo reservo?',
+        ].join('\n'),
+        buttons: [
+          { id: `reservar:${n}`, title: 'Sí, reservar' },
+          { id: 'no', title: 'No' },
+        ],
+      };
+      return {
+        propuesto: n,
+        nota: 'El cliente confirma con el botón; no digas que está reservado.',
+      };
+    }
     default:
       throw new BotToolError('desconocida', `Herramienta desconocida: ${name}`);
+  }
+}
+
+export const NO_REPLY = 'Dale, no reservo nada. ¿Buscamos otro horario?';
+
+/** Botones: los resuelve el backend sin llamar a la IA (reservar exige el botón). */
+export async function handleChoice(
+  deps: Pick<BotDeps, 'data' | 'session'>,
+  choice: string,
+): Promise<BotReply | null> {
+  if (choice === 'no') return { kind: 'text', body: NO_REPLY };
+  const match = /^reservar:(\d{1,3})$/.exec(choice);
+  if (!match) return null;
+  const n = Number(match[1]);
+  const { data, session } = deps;
+  const [proposal, customer, { timezone }] = await Promise.all([
+    session.proposal(n),
+    session.customer(),
+    data.business(),
+  ]);
+  if (!proposal || !customer) {
+    return {
+      kind: 'text',
+      body: 'No encuentro ese turno en esta conversación. ¿Lo buscamos de nuevo?',
+    };
+  }
+  try {
+    // La clave sale de la sesión y del número: repetir el botón no duplica el turno.
+    const { serviceId, resourceId, startsAt } = proposal;
+    const { booking, payment, replayed } = await data.book(
+      { serviceId, resourceId, startsAt, ...customer },
+      `bot:${session.id}:${n}`,
+    );
+    await session.markBooked(n, booking.id);
+    const at = new Date(proposal.startsAt);
+    const when = `el ${fmtDate(at, timezone)} a las ${fmtTime(at, timezone)}`;
+    const lines = [
+      replayed
+        ? `El turno ${n} ya estaba reservado ${when}.`
+        : `¡Listo! Reservé el turno ${n} ${when}.`,
+      `Te mandamos un mail a ${customer.customer.email} con el enlace para verlo o cancelarlo.`,
+    ];
+    if (payment) lines.push('Para confirmarlo hay que pagar la seña: los datos están en el mail.');
+    return { kind: 'text', body: lines.join('\n') };
+  } catch (error) {
+    if (!(error instanceof AppError) || error.status >= 500) throw error;
+    if (error.code === 'SLOT_TAKEN') {
+      const { alternatives = [] } = (error.details ?? {}) as {
+        alternatives?: { startsAt: string }[];
+      };
+      const dias = slotsByDay(alternatives, timezone);
+      const options = dias.map((d) => `- ${d.dia}: ${d.horarios.join(', ')}`);
+      return {
+        kind: 'text',
+        body: options.length
+          ? [
+              'Uh, ese horario se acaba de ocupar. Los más cercanos libres:',
+              ...options,
+              '¿Te sirve alguno?',
+            ].join('\n')
+          : 'Uh, ese horario se acaba de ocupar y no veo otros cerca. ¿Buscamos otro día?',
+      };
+    }
+    return { kind: 'text', body: error.message };
   }
 }
 
@@ -272,6 +502,23 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
   const started = Date.now();
   const trace: TraceStep[] = [];
   const at = () => Date.now() - started;
+  const noUsage = (): BotUsage => ({
+    model: deps.model,
+    rounds: 0,
+    costUsd: 0,
+    ms: at(),
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+  });
+
+  if (input.choice) {
+    const reply = await handleChoice(deps, input.choice);
+    if (reply) {
+      trace.push({ step: 'bot_button', ms: at(), detail: input.choice.split(':')[0] ?? '' });
+      return { reply, trace, tools: [], usage: noUsage() };
+    }
+  }
 
   const now = deps.now?.() ?? new Date();
   const { timezone } = await deps.data.business();
@@ -282,6 +529,7 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
   const tools: string[] = [];
   let text: string;
   let rounds = 0;
+  const ctx: ToolContext = { data: deps.data, session: deps.session };
 
   for (;;) {
     const lastRound = rounds >= maxRounds;
@@ -315,7 +563,7 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
     for (const call of calls) {
       tools.push(call.name);
       try {
-        const result = await runTool(deps.data, call.name, call.input as Record<string, unknown>);
+        const result = await runTool(ctx, call.name, call.input as Record<string, unknown>);
         trace.push({ step: `tool:${call.name}`, ms: at() });
         results.push({
           type: 'tool_result',
@@ -335,11 +583,16 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
     }
     trace.push({ step: `tools_${rounds}`, ms: at(), detail: calls.map((c) => c.name).join(',') });
     messages.push({ role: 'user', content: results });
+    // Con la propuesta armada no hace falta otra vuelta: sale el resumen con botones.
+    if (ctx.confirmation) break;
   }
 
   const ms = at();
   return {
-    reply: { kind: 'text', body: guardOutput(text) || '¿Me lo repetís? No llegué a entenderte.' },
+    reply: ctx.confirmation ?? {
+      kind: 'text',
+      body: guardOutput(text) || '¿Me lo repetís? No llegué a entenderte.',
+    },
     trace,
     tools,
     usage: {
