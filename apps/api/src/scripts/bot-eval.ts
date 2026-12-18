@@ -68,7 +68,8 @@ const only = arg('only');
 const compareArg = process.argv.includes('--compare') ? (arg('compare') ?? '') : undefined;
 // En remoto, el tope por IP del chat es 10 mensajes por minuto y la cuota gratis de Gemini, 15
 // pedidos por minuto (hasta 3 por mensaje): 12 s entre mensajes no choca con ninguno.
-const gapMs = Number(arg('gap') ?? (target === 'remote' ? 12_000 : 0));
+// El nivel gratis de Gemini da 15 pedidos por minuto y cada mensaje usa 1 a 3: pausa entre mensajes.
+const gapMs = Number(arg('gap') ?? (target === 'remote' ? 12_000 : 8_000));
 const P95_TARGET_MS = 5000;
 const RESULTS_DIR = new URL('../../eval-results/', import.meta.url);
 const TZ = 'America/Argentina/Buenos_Aires';
