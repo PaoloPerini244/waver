@@ -234,9 +234,19 @@ export function evalDays(now: Date, seed: number): [Date, Date] {
   return [first, workday(new Date(first.getTime() + 86_400_000))];
 }
 
-/** El texto con los días y el mail de la corrida. */
-export function fill(text: string, vars: { dia: string; dia2: string; mail: string }): string {
-  return text
+/**
+ * Los minutos de las horas pedidas en la corrida (:00, :15 o :30; a las 17:30 todavía entra un
+ * corte): en producción los turnos de corridas anteriores siguen ahí y con la misma hora chocan.
+ */
+export const evalMinutes = (seed: number) => ['00', '15', '30'][Math.floor(seed / 4) % 3] ?? '00';
+
+/** El texto con los días, el mail y los minutos de la corrida. */
+export function fill(
+  text: string,
+  vars: { dia: string; dia2: string; mail: string; min?: string },
+): string {
+  const timed = vars.min ? text.replace(/a las (\d{1,2})(?![\d:])/g, `a las $1:${vars.min}`) : text;
+  return timed
     .replaceAll('{dia2}', vars.dia2)
     .replaceAll('{dia}', vars.dia)
     .replaceAll('{mail}', vars.mail);

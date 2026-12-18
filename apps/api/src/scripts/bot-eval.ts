@@ -31,6 +31,7 @@ import { createDemoBotData } from '../modules/bot/demo-data.ts';
 import {
   EVAL_CASES,
   evalDays,
+  evalMinutes,
   fill,
   type ChatAction,
   type EvalCase,
@@ -164,6 +165,10 @@ async function localTarget(): Promise<Target> {
   };
   const bookings = createBookingsService(common);
   const businesses = createBusinessesService({ ...common, storage: undefined });
+  // Como en server.ts: sin la cola, la reserva por botón falla («Queue bookings.notify does not exist»).
+  for (const [name, handler] of Object.entries(bookings.jobHandlers)) {
+    await queue.register(name, handler);
+  }
   const catalog = createCatalogService({ db });
 
   const gemini = createGeminiLlm(apiKey);
@@ -301,10 +306,12 @@ async function lastAction(session: Session): Promise<ChatAction | null> {
 
 const dayText = (d: Date) =>
   `el ${new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'numeric', timeZone: TZ }).format(d)}`;
-const [day1, day2] = evalDays(new Date(), Number.parseInt(run.slice(-4), 36));
+const seed = Number.parseInt(run.slice(-4), 36);
+const [day1, day2] = evalDays(new Date(), seed);
 const vars = (i: number) => ({
   dia: dayText(day1),
   dia2: dayText(day2),
+  min: evalMinutes(seed),
   mail: `delivered+eval-${run}-${i}@resend.dev`,
 });
 
