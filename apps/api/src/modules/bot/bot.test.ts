@@ -366,8 +366,8 @@ describe('respond con el LLM falso', () => {
       },
       { history: [], text: 'turno de algo' },
     );
-    expect(calls).toHaveLength(3);
-    expect(calls[2]?.tool_choice).toEqual({ type: 'none' });
+    expect(calls).toHaveLength(4);
+    expect(calls[3]?.tool_choice).toEqual({ type: 'none' });
     const toolResult = JSON.stringify(calls[1]?.messages.at(-1));
     expect(toolResult).toContain('servicio');
     expect(toolResult).toContain('is_error');

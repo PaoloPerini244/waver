@@ -23,7 +23,7 @@ describe('createGmailApiSender', () => {
     clientId: 'cid',
     clientSecret: 'csecret',
     refreshToken: '1//refresh',
-    from: 'Waver <turnoknk@gmail.com>',
+    from: 'Waver <waverop244@gmail.com>',
   };
   const mail = {
     to: 'persona@example.com',
@@ -63,7 +63,7 @@ describe('createGmailApiSender', () => {
     const message = Buffer.from(raw, 'base64url').toString('utf8');
     expect(message).toContain('To: persona@example.com');
     expect(message).toContain('Subject:');
-    expect(message).toContain('From: Waver <turnoknk@gmail.com>');
+    expect(message).toContain('From: Waver <waverop244@gmail.com>');
   });
 
   it('falla si Gmail no acepta el mail', async () => {
@@ -90,7 +90,7 @@ describe('createResendSender', () => {
   it('manda el mail en JSON con la clave y el Reply-To', async () => {
     const fetchFn = vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ id: 'email-1' })));
     const sender = createResendSender(
-      { apiKey: 're_test', from, replyTo: 'turnoknk@gmail.com' },
+      { apiKey: 're_test', from, replyTo: 'waverop244@gmail.com' },
       fetchFn,
     );
     await sender.send(mail);
@@ -103,7 +103,7 @@ describe('createResendSender', () => {
       subject: 'Confirmá tu mail',
       text: 'hola',
       html: '<p>hola</p>',
-      reply_to: 'turnoknk@gmail.com',
+      reply_to: 'waverop244@gmail.com',
     });
   });
 
