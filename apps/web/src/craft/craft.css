@@ -379,3 +379,41 @@ body:has(.ant-drawer-open .ant-drawer-mask) #root {
     transition-duration: 0s !important;
   }
 }
+
+/* ---------- Inclinación hacia el puntero (tarjetas que se eligen) ---------- */
+.craft-tilt {
+  transition: transform 0.4s var(--craft-out);
+  will-change: transform;
+}
+
+/* ---------- Desplegable animado: crece desde su alto real ---------- */
+.craft-disclose {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.35s var(--craft-out),
+    opacity 0.25s;
+}
+.craft-disclose > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.craft-disclose[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.craft-disclose[data-open='true'] > div {
+  overflow: visible;
+}
+
+/* ---------- Mensajes del chat: entran desde abajo ---------- */
+.craft-msg-in {
+  animation: craft-msg-in 0.3s var(--craft-out);
+}
+@keyframes craft-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

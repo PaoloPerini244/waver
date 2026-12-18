@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Alert, Avatar, Button, Card, Flex, Input, Space, Typography, theme } from 'antd';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isDemoCodeError, sendDemoChat } from '../api/demo-access.ts';
+import { Disclose, useRubberBand } from '../craft/index.tsx';
 
 // Chat de `/probar` (copiado del de Fasttrack, adaptado): una sesión por pestaña en
 // sessionStorage; cada mensaje gasta uno de la invitación.
@@ -55,6 +56,8 @@ export function BotChat({
   const [text, setText] = useState('');
   const [remaining, setRemaining] = useState(initialRemaining);
   const logRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  useRubberBand(logRef, innerRef);
 
   const chat = useMutation({
     mutationFn: (out: Outgoing) =>
@@ -102,7 +105,13 @@ export function BotChat({
   const last = messages.length - 1;
 
   const bubble = (m: Message, i: number) => (
-    <Flex key={i} gap="small" justify={m.from === 'me' ? 'flex-end' : 'flex-start'}>
+    <Flex
+      key={i}
+      gap="small"
+      justify={m.from === 'me' ? 'flex-end' : 'flex-start'}
+      // El saludo ya está al entrar; los mensajes nuevos entran desde abajo.
+      className={i > 0 ? 'craft-msg-in' : undefined}
+    >
       {m.from === 'bot' && <Avatar size="small" icon={<RobotOutlined />} />}
       <Flex
         vertical
@@ -150,10 +159,12 @@ export function BotChat({
         tabIndex={0}
         style={{ height: 'min(55vh, 520px)', overflowY: 'auto', padding: 16 }}
       >
-        <Flex vertical gap="middle">
+        <Flex vertical gap="middle" ref={innerRef} className="craft-rubber">
           {messages.map(bubble)}
           {chat.isPending && (
-            <Typography.Text type="secondary">El bot está escribiendo…</Typography.Text>
+            <Typography.Text type="secondary" className="craft-msg-in">
+              El bot está escribiendo…
+            </Typography.Text>
           )}
         </Flex>
       </div>
@@ -165,7 +176,8 @@ export function BotChat({
         {chat.isError && !isDemoCodeError(chat.error) && (
           <Alert type="error" showIcon title={chat.error.message} />
         )}
-        {messages.length === 1 && (
+        {/* Las sugerencias se pliegan al mandar el primer mensaje. */}
+        <Disclose open={messages.length === 1}>
           <Space wrap>
             {SUGGESTIONS.map((s) => (
               <Button key={s} size="small" disabled={done} onClick={() => send(s)}>
@@ -173,7 +185,7 @@ export function BotChat({
               </Button>
             ))}
           </Space>
-        )}
+        </Disclose>
         <form
           onSubmit={(e) => {
             e.preventDefault();

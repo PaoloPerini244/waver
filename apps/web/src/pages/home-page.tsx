@@ -14,6 +14,7 @@ import { Link, useNavigate } from 'react-router';
 import { useLogin, useMe } from '../api/accounts.ts';
 import { fetchHealthReady } from '../api/health.ts';
 import { AuthCard } from '../components/auth-card.tsx';
+import { ProgressButton } from '../craft/index.tsx';
 import { homePath } from '../forms.ts';
 
 const roleIcons = { Administradora: <ShopOutlined />, Empleada: <TeamOutlined /> };
@@ -98,16 +99,18 @@ export function HomePage() {
         <Flex vertical gap={12} style={{ paddingTop: 8 }}>
           {login.isError && <Alert type="error" showIcon title={login.error.message} />}
           {demoUsers.map((user) => (
-            <Button
+            <ProgressButton
               key={user.email}
               size="large"
               block
               icon={roleIcons[user.role]}
-              loading={login.isPending && login.variables.email === user.email}
+              busy={login.isPending && login.variables.email === user.email}
+              // Entra con uno: los demás roles esperan (no hay dos logins a la vez).
+              disabled={login.isPending && login.variables.email !== user.email}
               onClick={() => enterAs(user.email)}
             >
               {user.role}: ve el panel del negocio
-            </Button>
+            </ProgressButton>
           ))}
           <Button
             size="large"

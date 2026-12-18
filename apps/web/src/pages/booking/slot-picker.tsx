@@ -1,7 +1,8 @@
 import type { Slot } from '@waver/shared';
-import { Alert, Button, DatePicker, Empty, Flex, Spin, Typography } from 'antd';
+import { Alert, Button, DatePicker, Empty, Flex, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useAvailability } from '../../api/bookings.ts';
+import { Handoff } from '../../craft/index.tsx';
 import { dayLabel, timeOf } from './format.ts';
 
 /** Elegir día y horario libre de un servicio (página pública, reprogramar y cargar turnos). */
@@ -38,25 +39,34 @@ export function SlotPicker({
         aria-label="Día del turno"
       />
       <Typography.Text strong>{dayLabel(date)}</Typography.Text>
-      {availability.isPending && serviceId ? (
-        <Spin />
-      ) : availability.isError ? (
-        <Alert type="error" showIcon title={availability.error.message} />
-      ) : slots.length === 0 ? (
-        <Empty description="No hay horarios libres este día. Probá con otro." />
-      ) : (
-        <Flex wrap gap="small">
-          {slots.map((slot) => (
-            <Button
-              key={slot.startsAt}
-              type={slot.startsAt === selected ? 'primary' : 'default'}
-              onClick={() => onSelect(slot)}
-            >
-              {timeOf(slot.startsAt)}
-            </Button>
-          ))}
-        </Flex>
-      )}
+      <Handoff
+        loading={availability.isPending && !!serviceId}
+        skeleton={
+          <Flex wrap gap="small">
+            {Array.from({ length: 8 }, (_, i) => (
+              <Skeleton.Button key={i} active style={{ width: 64 }} />
+            ))}
+          </Flex>
+        }
+      >
+        {availability.isError ? (
+          <Alert type="error" showIcon title={availability.error.message} />
+        ) : slots.length === 0 ? (
+          <Empty description="No hay horarios libres este día. Probá con otro." />
+        ) : (
+          <Flex wrap gap="small">
+            {slots.map((slot) => (
+              <Button
+                key={slot.startsAt}
+                type={slot.startsAt === selected ? 'primary' : 'default'}
+                onClick={() => onSelect(slot)}
+              >
+                {timeOf(slot.startsAt)}
+              </Button>
+            ))}
+          </Flex>
+        )}
+      </Handoff>
     </Flex>
   );
 }

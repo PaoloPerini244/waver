@@ -5,11 +5,12 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
 import { Button, Card, Input, Skeleton, type ButtonProps } from 'antd';
-import { SearchOutlined } from '@ant-design/icons';
+import { CheckOutlined, CopyOutlined, SearchOutlined } from '@ant-design/icons';
 
 // Microinteracciones (documentación 🎨 UI/UX de Doctainer, parte 3). Los estilos están en craft.css.
 
@@ -81,7 +82,8 @@ export function ProgressButton({ busy, children, ...rest }: ButtonProps & { busy
       className="craft-progress"
       data-busy={busy}
       aria-busy={busy}
-      onClick={busy ? undefined : rest.onClick}
+      // Ocupado: tampoco envía el formulario otra vez (htmlType="submit").
+      onClick={busy ? (e) => e.preventDefault() : rest.onClick}
     >
       {children}
     </Button>
@@ -406,6 +408,103 @@ export function Reveal({ children }: { children: ReactNode }) {
       onAnimationEnd={(e) => e.target === e.currentTarget && setDone(true)}
     >
       {children}
+    </div>
+  );
+}
+
+/* Inclinación hacia el puntero (tarjetas que se eligen): solo con mouse y sin «reducir movimiento». */
+export function Tilt({ children, style }: { children: ReactNode; style?: CSSProperties }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const move = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const el = ref.current;
+    if (!el || e.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches)
+      return;
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5;
+    const y = (e.clientY - r.top) / r.height - 0.5;
+    el.style.transform = `perspective(1200px) rotateX(${(-y * 2.5).toFixed(2)}deg) rotateY(${(x * 2.5).toFixed(2)}deg) translateY(-3px)`;
+  };
+  const leave = () => {
+    if (ref.current) ref.current.style.transform = '';
+  };
+  return (
+    <div ref={ref} className="craft-tilt" style={style} onPointerMove={move} onPointerLeave={leave}>
+      {children}
+    </div>
+  );
+}
+
+/* Pulse to confirm al copiar: el botón late y el ícono pasa a una tilde (crossfade). */
+export function CopyButton({
+  text,
+  label,
+  onCopied,
+  onFailed,
+}: {
+  text: string;
+  label: string;
+  onCopied?: () => void;
+  onFailed?: () => void;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1800);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      onFailed?.();
+      return;
+    }
+    const el = ref.current;
+    if (el) {
+      el.classList.remove('craft-pulse');
+      void el.offsetWidth;
+      el.classList.add('craft-pulse');
+    }
+    setCopied(true);
+    onCopied?.();
+  };
+  return (
+    <Button
+      ref={ref}
+      size="small"
+      type="text"
+      aria-label={copied ? `${label} copiado` : `Copiar ${label}`}
+      title={copied ? 'Copiado' : `Copiar ${label}`}
+      icon={
+        <SwapIcon swapKey={copied ? 'listo' : 'copiar'}>
+          {copied ? <CheckOutlined /> : <CopyOutlined />}
+        </SwapIcon>
+      }
+      onClick={() => void copy()}
+      onAnimationEnd={() => ref.current?.classList.remove('craft-pulse')}
+    />
+  );
+}
+
+/* Desplegable animado: el bloque crece desde su alto real (grid 0fr → 1fr) en vez de aparecer de golpe. */
+export function Disclose({ open, children }: { open: boolean; children: ReactNode }) {
+  const [mounted, setMounted] = useState(open);
+  useEffect(() => {
+    if (open) return setMounted(true);
+    const t = setTimeout(() => setMounted(false), 350);
+    return () => clearTimeout(t);
+  }, [open]);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    // Un cuadro después de montar, para que la transición arranque desde 0fr.
+    const t = setTimeout(() => setShown(open), 16);
+    return () => clearTimeout(t);
+  }, [open]);
+  if (!mounted) return null;
+  return (
+    <div className="craft-disclose" data-open={shown && open} aria-hidden={!open}>
+      <div>{children}</div>
     </div>
   );
 }
