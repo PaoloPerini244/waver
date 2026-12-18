@@ -150,6 +150,8 @@ export interface BotResult {
   usage: BotUsage;
 }
 
+export const DATA_REPLY =
+  'Para reservarte el turno pasame tu nombre, mail y teléfono en un solo mensaje.';
 export const HISTORY_LIMIT = 20;
 const MAX_INPUT_CHARS = 1000;
 const MAX_REPLY_CHARS = 1200;
@@ -179,8 +181,36 @@ export function todayLine(now: Date, timeZone: string): string {
   return `[Hoy: ${fmtDate(now, timeZone)}/${iso.slice(0, 4)} (${iso}), ${fmtTime(now, timeZone)}]`;
 }
 
-/** El modelo a veces repite la línea que agrega el sistema: no sale al cliente. */
-const SYSTEM_LINES = /^\s*\[Hoy:[^\]]*\]\s*/gm;
+/** El modelo a veces repite las líneas que agrega el sistema: no salen al cliente. */
+const SYSTEM_LINES = /^\s*\[(?:Hoy|Negocio|Servicios):[^\]]*\]\s*/gm;
+
+/** Los datos del negocio van entre corchetes: sin corchetes ni saltos adentro. */
+const flat = (text: string | null) => (text ?? '').replace(/[[\]\n\r]+/g, ' ').trim();
+
+/**
+ * Datos del negocio y servicios numerados para el encabezado del mensaje: con esto el modelo
+ * contesta precios y dirección y busca horarios sin pedir antes `servicios` (una vuelta menos
+ * a Gemini por mensaje). Va en el mensaje y no en el sistema, para no romper la caché.
+ */
+export function businessLines(
+  b: Awaited<ReturnType<BotData['business']>>,
+  { services, resources }: Awaited<ReturnType<BotData['catalog']>>,
+): string {
+  const business = [
+    flat(b.name),
+    b.address && `dirección ${flat(b.address)}`,
+    b.phone && `teléfono ${flat(b.phone)}`,
+    b.description && flat(b.description),
+    b.bookingInfoText && `cómo reservar: ${flat(b.bookingInfoText)}`,
+  ].filter(Boolean);
+  const list = services.map((s, i) => {
+    const pros = resources.flatMap((r, j) =>
+      r.serviceIds.includes(s.id) ? [`${j + 1} ${flat(r.name)}`] : [],
+    );
+    return `${i + 1} ${flat(s.name)}, ${s.durationMinutes} min, ${fmtPrice(s.priceCents, b.currency)}${pros.length ? `, profesionales ${pros.join(' y ')}` : ''}${s.description ? ` (${flat(s.description)})` : ''}`;
+  });
+  return `[Negocio: ${business.join('; ')}]\n[Servicios: ${list.join('; ')}]`;
+}
 
 // Caracteres de control e invisibles (ancho cero, cambios de dirección): se usan para esconder
 // instrucciones en el texto.
@@ -697,8 +727,9 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
   }
 
   const now = deps.now?.() ?? new Date();
-  const { timezone } = await deps.data.business();
-  const messages = buildMessages(input, todayLine(now, timezone));
+  const [business, catalog] = await Promise.all([deps.data.business(), deps.data.catalog()]);
+  const header = `${todayLine(now, business.timezone)}\n${businessLines(business, catalog)}`;
+  const messages = buildMessages(input, header);
   trace.push({ step: 'bot_history', ms: at(), detail: String(messages.length) });
   const maxRounds = deps.maxToolRounds ?? 2;
   const totals = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
@@ -706,6 +737,7 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
   let text: string;
   let rounds = 0;
   const ctx: ToolContext = { data: deps.data, session: deps.session };
+  let failedTool: string | null = null;
 
   for (;;) {
     const lastRound = rounds >= maxRounds;
@@ -730,7 +762,7 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
     text = response.content
       .filter((b) => b.type === 'text')
       .map((b) => b.text)
-      .join('\n');
+      .join('');
     const calls = response.content.filter((b) => b.type === 'tool_use');
     if (response.stop_reason !== 'tool_use' || calls.length === 0 || lastRound) break;
 
@@ -748,6 +780,7 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
         });
       } catch (error) {
         if (!(error instanceof BotToolError)) throw error;
+        failedTool = call.name;
         trace.push({ step: `tool:${call.name}`, ms: at(), detail: error.code });
         results.push({
           type: 'tool_result',
@@ -767,7 +800,12 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
   return {
     reply: ctx.confirmation ?? {
       kind: 'text',
-      body: guardOutput(text) || '¿Me lo repetís? No llegué a entenderte.',
+      // La vuelta final a veces sale vacía después de un error de herramienta.
+      body:
+        guardOutput(text) ||
+        (failedTool === 'guardar_mis_datos'
+          ? DATA_REPLY
+          : '¿Me lo repetís? No llegué a entenderte.'),
     },
     trace,
     tools,

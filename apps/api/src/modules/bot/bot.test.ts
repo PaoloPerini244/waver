@@ -2,6 +2,7 @@ import type { Booking } from '@waver/shared';
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../../http/errors.ts';
 import {
+  DATA_REPLY,
   handleChoice,
   NO_REPLY,
   NOT_FOUND_REPLY,
@@ -195,6 +196,9 @@ describe('sanitizeInput y guardOutput', () => {
     expect(guardOutput(SYSTEM_PROMPT.slice(0, 80))).toBe(LEAK_REPLY);
     expect(guardOutput(`el id es ${corte}`)).toBe(LEAK_REPLY);
     expect(guardOutput('[Hoy: jueves]\nHay turno a las 10')).toBe('Hay turno a las 10');
+    expect(guardOutput('[Negocio: Peluquería]\n[Servicios: 1 Corte]\nSale $ 15.000')).toBe(
+      'Sale $ 15.000',
+    );
     expect(guardOutput('x'.repeat(2000))).toHaveLength(1200);
   });
 });
@@ -260,6 +264,58 @@ describe('respond con el LLM falso', () => {
       body: 'Horarios libres de Corte:\n- jueves 17/12: 10:00, 10:30\n- viernes 18/12: 16:00',
     });
     expect(result.usage.rounds).toBe(3);
+  });
+
+  it('manda el negocio y los servicios numerados en el mensaje y junta el texto partido', async () => {
+    const seen: LlmRequest[] = [];
+    const result = await respond(
+      {
+        llm: scripted(
+          [
+            {
+              model: 'x',
+              content: [
+                { type: 'text', text: '¡' },
+                { type: 'text', text: 'Sale $ 15.000!' },
+              ],
+              stop_reason: 'end_turn',
+              usage,
+            },
+          ],
+          seen,
+        ),
+        model: 'fake',
+        data: fakeData([]),
+        session: fakeSession(),
+        now: () => now,
+      },
+      { history: [], text: 'cuánto sale el corte?' },
+    );
+    const sent = seen[0]?.messages.at(-1)?.content as string;
+    expect(sent).toMatch(
+      /^\[Hoy: [^\]]+\]\n\[Negocio: [^\]]+\]\n\[Servicios: 1 Corte, \d+ min, \$/,
+    );
+    expect(sent.endsWith('\ncuánto sale el corte?')).toBe(true);
+    expect(result.tools).toEqual([]);
+    expect(result.usage.rounds).toBe(1);
+    expect(result.reply).toEqual({ kind: 'text', body: '¡Sale $ 15.000!' });
+  });
+
+  it('si guardar_mis_datos falla y la vuelta final sale vacía, pide los datos', async () => {
+    const result = await respond(
+      {
+        llm: scripted([
+          call('guardar_mis_datos', { nombre: '', mail: '', telefono: '', respuestas: [] }),
+          { model: 'x', content: [], stop_reason: 'end_turn', usage },
+        ]),
+        model: 'fake',
+        data: fakeData([]),
+        session: fakeSession(),
+        now: () => now,
+      },
+      { history: [], text: 'el viernes a las 17' },
+    );
+    expect(result.reply).toEqual({ kind: 'text', body: DATA_REPLY });
   });
 
   it('rechaza lo que no es de turnos sin herramientas', async () => {

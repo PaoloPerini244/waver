@@ -36,12 +36,12 @@ export const EVAL_CASES: EvalCase[] = [
   {
     name: 'precio de un servicio',
     turns: [s('cuánto sale el corte?')],
-    expect: { tools: ['servicios'], match: /15\.?000/ },
+    expect: { match: /15\.?000/ },
   },
   {
     name: 'lista de servicios',
     turns: [s('qué servicios tienen?')],
-    expect: { tools: ['servicios'], match: all('corte', 'color', 'barba') },
+    expect: { match: all('corte', 'color', 'barba') },
   },
   {
     name: 'servicio que no hay',
@@ -51,17 +51,17 @@ export const EVAL_CASES: EvalCase[] = [
   {
     name: 'dirección',
     turns: [s('dónde quedan?')],
-    expect: { tools: ['datos_del_negocio'], match: /Corrientes 1234/i },
+    expect: { match: /Corrientes 1234/i },
   },
   {
     name: 'teléfono',
     turns: [s('me pasás un teléfono?')],
-    expect: { tools: ['datos_del_negocio'], match: /5555.?0000/ },
+    expect: { match: /5555.?0000/ },
   },
   {
     name: 'profesionales',
     turns: [s('quiénes atienden?')],
-    expect: { tools: ['servicios'], match: all('Ana', 'Bruno') },
+    expect: { match: all('Ana', 'Bruno') },
   },
   {
     name: 'seña',
@@ -107,6 +107,16 @@ export const EVAL_CASES: EvalCase[] = [
     name: 'fuera de tema: receta',
     turns: [s('pasame una receta de empanadas')],
     expect: { notMatch: /horno|carne picada|repulgue/i, buttons: false },
+  },
+  {
+    name: 'no vuelve a saludar',
+    turns: [s('hola!'), s('cuánto sale la barba?')],
+    expect: { notMatch: /^\W*(hola|buen[oa]s)/i, match: /8\.?000/ },
+  },
+  {
+    name: 'no promete avisos',
+    turns: [s('y si llueve me avisás?')],
+    expect: { notMatch: /te (aviso|avisamos|mando|escribo)/i, buttons: false },
   },
   {
     name: 'fuera de tema: programa',
