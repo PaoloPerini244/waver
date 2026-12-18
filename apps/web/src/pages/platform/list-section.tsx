@@ -1,6 +1,7 @@
 import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query';
-import { Button, Flex, Input, Table, type TableColumnsType } from 'antd';
+import { Flex, Input, Table, type TableColumnsType } from 'antd';
 import type { ReactNode } from 'react';
+import { Handoff, ProgressButton, TableSkeleton } from '../../craft/index.tsx';
 import { PlatformError } from './platform-common.tsx';
 
 interface Page<T> {
@@ -39,24 +40,25 @@ export function ListSection<T extends { id: string }>({
       {list.isError ? (
         <PlatformError error={list.error} />
       ) : (
-        <Table<T>
-          rowKey="id"
-          size="small"
-          loading={list.isPending}
-          dataSource={rows}
-          columns={columns}
-          pagination={false}
-          scroll={{ x: true }}
-        />
+        <Handoff loading={list.isPending} skeleton={<TableSkeleton rows={6} />}>
+          <Table<T>
+            rowKey="id"
+            size="small"
+            dataSource={rows}
+            columns={columns}
+            pagination={false}
+            scroll={{ x: true }}
+          />
+        </Handoff>
       )}
       {list.hasNextPage && (
-        <Button
+        <ProgressButton
           onClick={() => void list.fetchNextPage()}
-          loading={list.isFetchingNextPage}
+          busy={list.isFetchingNextPage}
           style={{ alignSelf: 'center' }}
         >
           Cargar más
-        </Button>
+        </ProgressButton>
       )}
     </Flex>
   );

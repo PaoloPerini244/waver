@@ -1,7 +1,8 @@
 import { Card, Flex, Table, Tag } from 'antd';
 import { usePlatformSecurity } from '../../api/platform.ts';
 import { when } from './format.ts';
-import { Block, Loading, PlatformError, Stat } from './platform-common.tsx';
+import { Handoff } from '../../craft/index.tsx';
+import { Block, PlatformError, SectionSkeleton, Stat } from './platform-common.tsx';
 
 const kinds: Record<string, { label: string; color?: string }> = {
   'login.failed': { label: 'Login fallido', color: 'orange' },
@@ -14,12 +15,24 @@ const kinds: Record<string, { label: string; color?: string }> = {
   'security.recovery_codes_regenerated': { label: 'Nuevos códigos de recuperación' },
 };
 
+type Data = NonNullable<ReturnType<typeof usePlatformSecurity>['data']>;
+
 /** Intentos fallidos, bloqueos, cambios de seguridad y administradores sin segundo factor. */
 export default function SecuritySection() {
   const security = usePlatformSecurity();
-  if (security.isPending) return <Loading />;
-  if (security.isError) return <PlatformError error={security.error} />;
-  const { counts, adminsWithoutMfa, recent } = security.data;
+  return (
+    <Handoff loading={security.isPending} skeleton={<SectionSkeleton cards={3} />}>
+      {security.isError ? (
+        <PlatformError error={security.error} />
+      ) : (
+        security.data && <SecuritySectionView data={security.data} />
+      )}
+    </Handoff>
+  );
+}
+
+function SecuritySectionView({ data }: { data: Data }) {
+  const { counts, adminsWithoutMfa, recent } = data;
   return (
     <Flex vertical gap="middle">
       <Block title="Últimos 7 días">

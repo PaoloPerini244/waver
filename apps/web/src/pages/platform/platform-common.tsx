@@ -1,12 +1,28 @@
-import { Alert, Card, Col, Flex, Row, Spin, Statistic } from 'antd';
+import { Alert, Card, Col, Flex, Row, Skeleton, Spin, Statistic } from 'antd';
+import { useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { ApiError } from '../../api/client.ts';
+import { platformBusinessQuery } from '../../api/platform.ts';
+import { morphNavigate } from '../../craft/index.tsx';
 
 export function Loading() {
   return (
     <Flex align="center" justify="center" style={{ minHeight: 200 }}>
       <Spin />
+    </Flex>
+  );
+}
+
+/** Esqueleto con la forma de una sección del panel (tarjetas de números), para el Handoff. */
+export function SectionSkeleton({ cards = 2 }: { cards?: number }) {
+  return (
+    <Flex vertical gap="middle">
+      {Array.from({ length: cards }, (_, i) => (
+        <Card key={i} size="small">
+          <Skeleton active title={{ width: '30%' }} paragraph={{ rows: 2, width: '100%' }} />
+        </Card>
+      ))}
     </Flex>
   );
 }
@@ -54,5 +70,31 @@ export function Stat({ title, value }: { title: string; value: number | string }
     <Col xs={12} md={6}>
       <Statistic title={title} value={value} />
     </Col>
+  );
+}
+
+/**
+ * Enlace al detalle de un negocio: lo pide al pasar el mouse o enfocarlo (prefetch, Doherty) y
+ * navega con la fila creciendo hasta la ficha (morphNavigate). Ctrl o Cmd + clic abre otra pestaña.
+ */
+export function BusinessLink({ id, children }: { id: string; children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const to = `/plataforma/negocios/${id}`;
+  const prefetch = () => void queryClient.prefetchQuery(platformBusinessQuery(id));
+  return (
+    <Link
+      to={to}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+        e.preventDefault();
+        prefetch();
+        morphNavigate(e.currentTarget.closest('tr'), () => void navigate(to));
+      }}
+    >
+      {children}
+    </Link>
   );
 }

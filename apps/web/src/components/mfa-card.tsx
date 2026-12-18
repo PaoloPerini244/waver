@@ -377,8 +377,14 @@ export function MfaCard() {
         title="Generar códigos de recuperación nuevos"
         open={regenerating}
         onCancel={() => setRegenerating(false)}
-        okText="Generar"
-        okButtonProps={{ htmlType: 'submit', loading: regenerate.isPending }}
+        footer={(_, { CancelBtn }) => (
+          <>
+            <CancelBtn />
+            <ProgressButton type="primary" htmlType="submit" busy={regenerate.isPending}>
+              Generar
+            </ProgressButton>
+          </>
+        )}
         destroyOnHidden
         modalRender={(dom) => (
           <Form

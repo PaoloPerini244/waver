@@ -1,9 +1,9 @@
 import type { PlatformUserRow } from '@waver/shared';
 import { Flex, Tag } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { usePlatformUsers } from '../../api/platform.ts';
 import { ListSection } from './list-section.tsx';
+import { BusinessLink } from './platform-common.tsx';
 import { when } from './format.ts';
 
 /** Todas las cuentas, de la más nueva a la más vieja; sin teléfono ni secretos. */
@@ -38,9 +38,9 @@ export default function UsersSection() {
             ) : (
               <Flex vertical gap={2}>
                 {u.businesses.map((b) => (
-                  <Link key={b.id} to={`/plataforma/negocios/${b.id}`}>
+                  <BusinessLink key={b.id} id={b.id}>
                     {b.name} {b.role === 'admin' ? '(administra)' : '(equipo)'}
-                  </Link>
+                  </BusinessLink>
                 ))}
               </Flex>
             ),

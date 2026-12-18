@@ -353,6 +353,10 @@ body:has(.ant-drawer-open .ant-drawer-mask) #root {
 }
 
 /* ---------- Expand the same element: la tarjeta se convierte en el encabezado ---------- */
+/* El destino (la ficha que se abre) toma el mismo nombre para que la fila crezca hasta ella. */
+[data-morph-target] {
+  view-transition-name: craft-expand;
+}
 ::view-transition-group(craft-expand) {
   animation-duration: 0.45s;
   animation-timing-function: var(--craft-out);
