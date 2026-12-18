@@ -9,9 +9,8 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Select,
-  Spin,
+  Skeleton,
   Tag,
   Typography,
 } from 'antd';
@@ -23,6 +22,7 @@ import { showFieldErrors } from '../../api/client.ts';
 import { dateOf, statusOf, timeOf, todayIn, whenLabel } from '../booking/format.ts';
 import { SlotPicker } from '../booking/slot-picker.tsx';
 import { usePanel } from './panel-context.ts';
+import { confirmHold, Handoff, ProgressButton, SavedPulse } from '../../craft/index.tsx';
 
 /** Agenda del día por recurso; se actualiza sola cada 45 s con la pestaña visible (D22). */
 export function AgendaSection() {
@@ -77,20 +77,22 @@ export function AgendaSection() {
         />
       </Flex>
 
-      {agenda.isPending ? (
-        <Spin />
-      ) : bookings.length === 0 ? (
-        <Empty description="No hay turnos este día." />
-      ) : (
-        bookings.map((booking) => (
-          <AgendaCard
-            key={booking.id}
-            businessId={businessId}
-            booking={booking}
-            onReschedule={() => setRescheduling(booking)}
-          />
-        ))
-      )}
+      <Handoff loading={agenda.isPending} skeleton={<AgendaSkeleton />}>
+        {bookings.length === 0 ? (
+          <Empty description="No hay turnos este día." />
+        ) : (
+          <Flex vertical gap="middle">
+            {bookings.map((booking) => (
+              <AgendaCard
+                key={booking.id}
+                businessId={businessId}
+                booking={booking}
+                onReschedule={() => setRescheduling(booking)}
+              />
+            ))}
+          </Flex>
+        )}
+      </Handoff>
 
       {creating && business.data && (
         <CreateBookingModal
@@ -114,6 +116,19 @@ export function AgendaSection() {
   );
 }
 
+/** Forma de la agenda mientras carga: tres tarjetas de turno. */
+function AgendaSkeleton() {
+  return (
+    <Flex vertical gap="middle">
+      {[0, 1, 2].map((i) => (
+        <Card key={i} size="small">
+          <Skeleton active title={{ width: '45%' }} paragraph={{ rows: 2 }} />
+        </Card>
+      ))}
+    </Flex>
+  );
+}
+
 function AgendaCard({
   businessId,
   booking,
@@ -123,7 +138,7 @@ function AgendaCard({
   booking: AgendaBooking;
   onReschedule: () => void;
 }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const actions = useAgendaActions(businessId);
   const status = statusOf(booking);
   const started = new Date(booking.startsAt) <= new Date();
@@ -134,6 +149,7 @@ function AgendaCard({
       onError: (error: Error) => void message.error(error.message),
     });
   const [notes, setNotes] = useState(booking.internalNotes ?? '');
+  const [savedAt, setSavedAt] = useState(0);
 
   return (
     <Card
@@ -160,7 +176,10 @@ function AgendaCard({
             notes !== (booking.internalNotes ?? '') &&
             actions.notes.mutate(
               { id: booking.id, internalNotes: notes.trim() || null },
-              { onError: (error) => void message.error(error.message) },
+              {
+                onSuccess: () => setSavedAt(Date.now()),
+                onError: (error) => void message.error(error.message),
+              },
             )
           }
           placeholder="Notas internas (solo las ve el negocio)"
@@ -168,6 +187,7 @@ function AgendaCard({
           maxLength={2000}
           aria-label="Notas internas"
         />
+        <SavedPulse at={savedAt} />
         <Flex gap="small" wrap>
           {booking.status === 'CONFIRMED' && started && (
             <Button size="small" onClick={() => run(actions.complete, 'Marcado como atendido')}>
@@ -185,17 +205,20 @@ function AgendaCard({
             </Button>
           )}
           {(booking.status === 'CONFIRMED' || booking.status === 'PENDING_PAYMENT') && (
-            <Popconfirm
-              title="¿Cancelar el turno?"
-              description="Le avisamos al cliente por mail."
-              okText="Cancelar turno"
-              cancelText="Volver"
-              onConfirm={() => run(actions.cancel, 'Turno cancelado')}
+            <Button
+              size="small"
+              danger
+              onClick={() =>
+                confirmHold(modal, {
+                  title: '¿Cancelar el turno?',
+                  content: 'Le avisamos al cliente por mail.',
+                  okText: 'Cancelar turno',
+                  onConfirm: () => run(actions.cancel, 'Turno cancelado'),
+                })
+              }
             >
-              <Button size="small" danger>
-                Cancelar
-              </Button>
-            </Popconfirm>
+              Cancelar
+            </Button>
           )}
         </Flex>
       </Flex>
@@ -262,10 +285,20 @@ function CreateBookingModal({
       open
       title="Cargar un turno"
       onCancel={onClose}
-      onOk={() => form.submit()}
-      okText="Cargar"
       cancelText="Volver"
-      okButtonProps={{ disabled: !slot, loading: create.isPending }}
+      footer={(_, { CancelBtn }) => (
+        <>
+          <CancelBtn />
+          <ProgressButton
+            type="primary"
+            disabled={!slot}
+            busy={create.isPending}
+            onClick={() => form.submit()}
+          >
+            Cargar
+          </ProgressButton>
+        </>
+      )}
       destroyOnHidden
     >
       <Flex vertical gap="middle">
@@ -369,10 +402,20 @@ function RescheduleModal({
       open
       title={`Reprogramar el turno de ${booking.customer.name}`}
       onCancel={onClose}
-      onOk={save}
-      okText="Guardar"
       cancelText="Volver"
-      okButtonProps={{ disabled: !slot, loading: reschedule.isPending }}
+      footer={(_, { CancelBtn }) => (
+        <>
+          <CancelBtn />
+          <ProgressButton
+            type="primary"
+            disabled={!slot}
+            busy={reschedule.isPending}
+            onClick={save}
+          >
+            Guardar
+          </ProgressButton>
+        </>
+      )}
       destroyOnHidden
     >
       <Typography.Paragraph type="secondary">

@@ -1,14 +1,27 @@
 import { Card, Flex, Table, Tag } from 'antd';
 import { usePlatformPrivacy } from '../../api/platform.ts';
 import { when } from './format.ts';
-import { Block, Loading, PlatformError, Stat } from './platform-common.tsx';
+import { Handoff } from '../../craft/index.tsx';
+import { Block, PlatformError, SectionSkeleton, Stat } from './platform-common.tsx';
+
+type Data = NonNullable<ReturnType<typeof usePlatformPrivacy>['data']>;
 
 /** Pedidos de exportación y borrados de cuenta (Ley 25.326). */
 export default function PrivacySection() {
   const privacy = usePlatformPrivacy();
-  if (privacy.isPending) return <Loading />;
-  if (privacy.isError) return <PlatformError error={privacy.error} />;
-  const { exports30, deletions30, recent } = privacy.data;
+  return (
+    <Handoff loading={privacy.isPending} skeleton={<SectionSkeleton cards={2} />}>
+      {privacy.isError ? (
+        <PlatformError error={privacy.error} />
+      ) : (
+        privacy.data && <PrivacySectionView data={privacy.data} />
+      )}
+    </Handoff>
+  );
+}
+
+function PrivacySectionView({ data }: { data: Data }) {
+  const { exports30, deletions30, recent } = data;
   return (
     <Flex vertical gap="middle">
       <Block title="Últimos 30 días">

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useReceiptActions, useReceipts } from '../../api/payments.ts';
 import { whenLabel } from '../booking/format.ts';
 import { pesos, usePanel } from './panel-context.ts';
+import { Handoff, ProgressButton, TableSkeleton } from '../../craft/index.tsx';
 
 const statusTags: Record<ReceiptStatus, { text: string; color: string }> = {
   PENDING_REVIEW: { text: 'Por revisar', color: 'gold' },
@@ -66,82 +67,95 @@ export function ReceiptsSection() {
           label: statusTags[value].text,
         }))}
       />
-      <Table<Receipt>
-        rowKey="id"
-        loading={receipts.isPending}
-        dataSource={receipts.data?.data ?? []}
-        pagination={false}
-        scroll={{ x: true }}
-        locale={{ emptyText: 'No hay comprobantes acá' }}
-        columns={[
-          {
-            title: 'Turno',
-            key: 'booking',
-            render: (_, r) => (
-              <Flex vertical>
-                <Typography.Text strong>{r.booking.customerName}</Typography.Text>
-                <Typography.Text>
-                  {r.booking.serviceName} con {r.booking.resourceName}
-                </Typography.Text>
-                <Typography.Text type="secondary">{whenLabel(r.booking.startsAt)}</Typography.Text>
-              </Flex>
-            ),
-          },
-          { title: 'Monto', key: 'amount', render: (_, r) => pesos(r.booking.amountDueCents) },
-          { title: 'Subido', key: 'created', render: (_, r) => whenLabel(r.createdAt) },
-          {
-            title: 'Estado',
-            key: 'status',
-            render: (_, r) => (
-              <Flex vertical gap={4}>
-                <Tag color={statusTags[r.status].color}>{statusTags[r.status].text}</Tag>
-                {r.rejectReason && (
-                  <Typography.Text type="secondary">{r.rejectReason}</Typography.Text>
-                )}
-              </Flex>
-            ),
-          },
-          {
-            title: 'Acciones',
-            key: 'actions',
-            render: (_, r) => (
-              <Flex gap="small" wrap>
-                <Button onClick={() => void open(r)}>
-                  {r.contentType === 'application/pdf' ? 'Descargar' : 'Ver'}
-                </Button>
-                {r.status === 'PENDING_REVIEW' && (
-                  <>
-                    <Button
-                      type="primary"
-                      loading={approve.isPending && approve.variables === r.id}
-                      onClick={() =>
-                        approve.mutate(r.id, {
-                          onSuccess: () =>
-                            void message.success('Aprobado: el turno quedó confirmado'),
-                          onError: (error) => void message.error(error.message),
-                        })
-                      }
-                    >
-                      Aprobar
-                    </Button>
-                    <Button danger onClick={() => setRejecting(r)}>
-                      Rechazar
-                    </Button>
-                  </>
-                )}
-              </Flex>
-            ),
-          },
-        ]}
-      />
+      <Handoff loading={receipts.isPending} skeleton={<TableSkeleton />}>
+        <Table<Receipt>
+          rowKey="id"
+          dataSource={receipts.data?.data ?? []}
+          pagination={false}
+          scroll={{ x: true }}
+          locale={{ emptyText: 'No hay comprobantes acá' }}
+          columns={[
+            {
+              title: 'Turno',
+              key: 'booking',
+              render: (_, r) => (
+                <Flex vertical>
+                  <Typography.Text strong>{r.booking.customerName}</Typography.Text>
+                  <Typography.Text>
+                    {r.booking.serviceName} con {r.booking.resourceName}
+                  </Typography.Text>
+                  <Typography.Text type="secondary">
+                    {whenLabel(r.booking.startsAt)}
+                  </Typography.Text>
+                </Flex>
+              ),
+            },
+            { title: 'Monto', key: 'amount', render: (_, r) => pesos(r.booking.amountDueCents) },
+            { title: 'Subido', key: 'created', render: (_, r) => whenLabel(r.createdAt) },
+            {
+              title: 'Estado',
+              key: 'status',
+              render: (_, r) => (
+                <Flex vertical gap={4}>
+                  <Tag color={statusTags[r.status].color}>{statusTags[r.status].text}</Tag>
+                  {r.rejectReason && (
+                    <Typography.Text type="secondary">{r.rejectReason}</Typography.Text>
+                  )}
+                </Flex>
+              ),
+            },
+            {
+              title: 'Acciones',
+              key: 'actions',
+              render: (_, r) => (
+                <Flex gap="small" wrap>
+                  <Button onClick={() => void open(r)}>
+                    {r.contentType === 'application/pdf' ? 'Descargar' : 'Ver'}
+                  </Button>
+                  {r.status === 'PENDING_REVIEW' && (
+                    <>
+                      <Button
+                        type="primary"
+                        loading={approve.isPending && approve.variables === r.id}
+                        onClick={() =>
+                          approve.mutate(r.id, {
+                            onSuccess: () =>
+                              void message.success('Aprobado: el turno quedó confirmado'),
+                            onError: (error) => void message.error(error.message),
+                          })
+                        }
+                      >
+                        Aprobar
+                      </Button>
+                      <Button danger onClick={() => setRejecting(r)}>
+                        Rechazar
+                      </Button>
+                    </>
+                  )}
+                </Flex>
+              ),
+            },
+          ]}
+        />
+      </Handoff>
       <Modal
         open={rejecting !== null}
         title="Rechazar el comprobante"
-        okText="Rechazar y cancelar el turno"
-        okButtonProps={{ danger: true, disabled: reason.trim() === '' }}
-        confirmLoading={reject.isPending}
         cancelText="Volver"
-        onOk={confirmReject}
+        footer={(_, { CancelBtn }) => (
+          <>
+            <CancelBtn />
+            <ProgressButton
+              type="primary"
+              danger
+              disabled={reason.trim() === ''}
+              busy={reject.isPending}
+              onClick={confirmReject}
+            >
+              Rechazar y cancelar el turno
+            </ProgressButton>
+          </>
+        )}
         onCancel={() => setRejecting(null)}
         destroyOnHidden
       >

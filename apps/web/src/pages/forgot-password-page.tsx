@@ -1,5 +1,6 @@
 import { emailSchema, type ForgotPasswordInput } from '@waver/shared';
-import { Alert, Button, Form, Input, Result } from 'antd';
+import { Alert, Form, Input, Result } from 'antd';
+import { ProgressButton } from '../craft/index.tsx';
 import { Link } from 'react-router';
 import { useForgotPassword } from '../api/accounts.ts';
 import { AuthCard } from '../components/auth-card.tsx';
@@ -48,9 +49,9 @@ export function ForgotPasswordPage() {
             <Alert type="error" showIcon title={forgot.error.message} />
           </Form.Item>
         )}
-        <Button type="primary" htmlType="submit" block loading={forgot.isPending}>
+        <ProgressButton type="primary" htmlType="submit" block busy={forgot.isPending}>
           Mandar enlace
-        </Button>
+        </ProgressButton>
       </Form>
     </AuthCard>
   );

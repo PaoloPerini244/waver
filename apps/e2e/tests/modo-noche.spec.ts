@@ -6,6 +6,7 @@ import { bookableBusiness, login } from './helpers.ts';
 async function expectAccessible(page: Page) {
   await expect(page.locator('#root')).not.toBeEmpty();
   await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
+  await expect(page.locator('.ant-skeleton')).toHaveCount(0);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
@@ -49,13 +50,13 @@ test('el modo elegido se recuerda al recargar', async ({ page }) => {
   const html = page.locator('html');
   await expect(html).toHaveAttribute('data-theme', 'dark');
 
-  await page.getByRole('radio', { name: 'Modo día' }).locator('..').click();
+  await page.getByRole('button', { name: 'Cambiar a modo día' }).click();
   await expect(html).toHaveAttribute('data-theme', 'light');
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'light');
-  await expect(page.getByRole('radio', { name: 'Modo día' })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Cambiar a modo noche' })).toBeVisible();
 
-  await page.getByRole('radio', { name: 'Modo noche' }).locator('..').click();
+  await page.getByRole('button', { name: 'Cambiar a modo noche' }).click();
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'dark');
 });

@@ -4,7 +4,8 @@ import { Link, useParams } from 'react-router';
 import { ApiError } from '../../api/client.ts';
 import { usePlatformBusiness } from '../../api/platform.ts';
 import { when } from './format.ts';
-import { Loading, PlatformError } from './platform-common.tsx';
+import { Handoff } from '../../craft/index.tsx';
+import { PlatformError, SectionSkeleton } from './platform-common.tsx';
 
 const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
@@ -12,18 +13,22 @@ const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export default function BusinessDetail() {
   const { id = '' } = useParams();
   const business = usePlatformBusiness(id);
-  if (business.isPending) return <Loading />;
-  if (business.isError) {
-    return business.error instanceof ApiError && business.error.code === 'NOT_FOUND' ? (
-      <Flex vertical gap="small">
-        <span>Ese negocio no existe.</span>
-        <Link to="/plataforma/negocios">Volver a Negocios</Link>
-      </Flex>
-    ) : (
-      <PlatformError error={business.error} />
-    );
-  }
-  return <Detail data={business.data} />;
+  return (
+    <Handoff loading={business.isPending} skeleton={<SectionSkeleton cards={3} />}>
+      {business.isError ? (
+        business.error instanceof ApiError && business.error.code === 'NOT_FOUND' ? (
+          <Flex vertical gap="small">
+            <span>Ese negocio no existe.</span>
+            <Link to="/plataforma/negocios">Volver a Negocios</Link>
+          </Flex>
+        ) : (
+          <PlatformError error={business.error} />
+        )
+      ) : (
+        business.data && <Detail data={business.data} />
+      )}
+    </Handoff>
+  );
 }
 
 function Detail({ data }: { data: PlatformBusiness }) {
@@ -32,6 +37,7 @@ function Detail({ data }: { data: PlatformBusiness }) {
     <Flex vertical gap="middle">
       <Link to="/plataforma/negocios">← Negocios</Link>
       <Card
+        data-morph-target
         size="small"
         extra={<Link to={`/plataforma/auditoria?negocio=${data.id}`}>Ver auditoría</Link>}
         title={

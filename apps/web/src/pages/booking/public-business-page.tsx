@@ -7,6 +7,7 @@ import type {
 } from '@waver/shared';
 import {
   Alert,
+  App,
   Avatar,
   Button,
   Card,
@@ -21,7 +22,7 @@ import {
   Result,
   Row,
   Select,
-  Spin,
+  Skeleton,
   Typography,
   theme,
 } from 'antd';
@@ -31,6 +32,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { useCreateBooking, usePublicBusiness } from '../../api/bookings.ts';
 import { ApiError } from '../../api/client.ts';
 import { AppShell } from '../../components/app-shell.tsx';
+import { CopyButton, Disclose, Handoff, ProgressButton, Tilt } from '../../craft/index.tsx';
 import { pesos } from '../panel/panel-context.ts';
 import { timeOf, todayIn, whenLabel } from './format.ts';
 import { SlotPicker } from './slot-picker.tsx';
@@ -43,15 +45,6 @@ export function PublicBusinessPage() {
   const { slug = '' } = useParams();
   const page = usePublicBusiness(slug);
 
-  if (page.isPending) {
-    return (
-      <AppShell>
-        <Flex align="center" justify="center" style={{ minHeight: '50vh' }}>
-          <Spin />
-        </Flex>
-      </AppShell>
-    );
-  }
   if (page.isError) {
     return (
       <AppShell>
@@ -64,7 +57,34 @@ export function PublicBusinessPage() {
       </AppShell>
     );
   }
-  return <BookingFlow slug={slug} data={page.data} />;
+  return (
+    <AppShell maxWidth={960}>
+      <Handoff loading={page.isPending} skeleton={<BusinessSkeleton />}>
+        {page.data && <BookingFlow slug={slug} data={page.data} />}
+      </Handoff>
+    </AppShell>
+  );
+}
+
+/** Esqueleto con la forma de la página: encabezado del negocio y la tarjeta de servicios. */
+function BusinessSkeleton() {
+  return (
+    <Flex vertical gap="large">
+      <Flex gap="middle" align="center">
+        <Skeleton.Avatar active size={72} />
+        <Skeleton active title={{ width: 240 }} paragraph={{ rows: 1, width: 180 }} />
+      </Flex>
+      <Card title="1. Elegí el servicio">
+        <Row gutter={[12, 12]}>
+          {Array.from({ length: 4 }, (_, i) => (
+            <Col key={i} xs={24} md={12}>
+              <Skeleton.Node active style={{ width: '100%', height: 64 }} />
+            </Col>
+          ))}
+        </Row>
+      </Card>
+    </Flex>
+  );
 }
 
 function BookingFlow({ slug, data }: { slug: string; data: PublicBusiness }) {
@@ -94,50 +114,48 @@ function BookingFlow({ slug, data }: { slug: string; data: PublicBusiness }) {
   const chosenResource = resources.find((r) => r.id === (resourceId ?? slotResource));
 
   return (
-    <AppShell maxWidth={960}>
-      <Flex vertical gap="large">
-        <Flex gap="middle" align="center">
-          <Avatar size={72} src={business.photoUrl ?? undefined} alt="">
-            {business.name.slice(0, 1)}
-          </Avatar>
-          <div>
-            <Typography.Title level={2} style={{ margin: 0 }}>
-              {business.name}
-            </Typography.Title>
-            {business.address && (
-              <Typography.Text type="secondary">{business.address}</Typography.Text>
-            )}
-          </div>
-        </Flex>
-        {business.description && (
-          <Typography.Paragraph>{business.description}</Typography.Paragraph>
-        )}
+    <Flex vertical gap="large">
+      <Flex gap="middle" align="center">
+        <Avatar size={72} src={business.photoUrl ?? undefined} alt="">
+          {business.name.slice(0, 1)}
+        </Avatar>
+        <div>
+          <Typography.Title level={2} style={{ margin: 0 }}>
+            {business.name}
+          </Typography.Title>
+          {business.address && (
+            <Typography.Text type="secondary">{business.address}</Typography.Text>
+          )}
+        </div>
+      </Flex>
+      {business.description && <Typography.Paragraph>{business.description}</Typography.Paragraph>}
 
-        {created ? (
-          <Confirmation created={created} />
-        ) : (
-          <>
-            <Card title="1. Elegí el servicio">
-              {services.length === 0 ? (
-                <Typography.Text type="secondary">
-                  Este negocio todavía no cargó sus servicios.
-                </Typography.Text>
-              ) : (
-                <Radio.Group
-                  value={serviceId}
-                  onChange={(e) =>
-                    update({
-                      servicio: String(e.target.value),
-                      recurso: undefined,
-                      hora: undefined,
-                      con: undefined,
-                    })
-                  }
-                  style={{ width: '100%' }}
-                >
-                  <Row gutter={[12, 12]}>
-                    {services.map((s) => (
-                      <Col key={s.id} xs={24} md={12}>
+      {created ? (
+        <Confirmation created={created} />
+      ) : (
+        <>
+          <Card title="1. Elegí el servicio">
+            {services.length === 0 ? (
+              <Typography.Text type="secondary">
+                Este negocio todavía no cargó sus servicios.
+              </Typography.Text>
+            ) : (
+              <Radio.Group
+                value={serviceId}
+                onChange={(e) =>
+                  update({
+                    servicio: String(e.target.value),
+                    recurso: undefined,
+                    hora: undefined,
+                    con: undefined,
+                  })
+                }
+                style={{ width: '100%' }}
+              >
+                <Row gutter={[12, 12]}>
+                  {services.map((s) => (
+                    <Col key={s.id} xs={24} md={12}>
+                      <Tilt style={{ height: '100%' }}>
                         <Radio
                           value={s.id}
                           style={{
@@ -158,13 +176,15 @@ function BookingFlow({ slug, data }: { slug: string; data: PublicBusiness }) {
                             </Typography.Paragraph>
                           )}
                         </Radio>
-                      </Col>
-                    ))}
-                  </Row>
-                </Radio.Group>
-              )}
-            </Card>
+                      </Tilt>
+                    </Col>
+                  ))}
+                </Row>
+              </Radio.Group>
+            )}
+          </Card>
 
+          <Disclose open={!!service}>
             {service && (
               <Card title="2. Elegí día y horario">
                 <Flex vertical gap="middle">
@@ -197,7 +217,9 @@ function BookingFlow({ slug, data }: { slug: string; data: PublicBusiness }) {
                 </Flex>
               </Card>
             )}
+          </Disclose>
 
+          <Disclose open={!!(service && startsAt && chosenResource)}>
             {service && startsAt && chosenResource && (
               <ConfirmCard
                 slug={slug}
@@ -221,10 +243,10 @@ function BookingFlow({ slug, data }: { slug: string; data: PublicBusiness }) {
                 }
               />
             )}
-          </>
-        )}
-      </Flex>
-    </AppShell>
+          </Disclose>
+        </>
+      )}
+    </Flex>
   );
 }
 
@@ -378,9 +400,16 @@ function ConfirmCard({
                 style={{ marginBottom: 16 }}
               />
             )}
-          <Button type="primary" htmlType="submit" loading={create.isPending} size="large">
+          {/* disabled={false}: el formulario se deshabilita mientras reserva, pero el botón muestra el avance. */}
+          <ProgressButton
+            type="primary"
+            htmlType="submit"
+            size="large"
+            busy={create.isPending}
+            disabled={false}
+          >
             Reservar a las {timeOf(startsAt)}
-          </Button>
+          </ProgressButton>
         </Form>
       </Flex>
     </Card>
@@ -410,6 +439,21 @@ function FieldInput({
 function Confirmation({ created }: { created: CreatedBooking }) {
   const { booking, payment } = created;
   const pending = booking.status === 'PENDING_PAYMENT';
+  const { message } = App.useApp();
+  const copyable = (value: string | null, label: string) =>
+    value ? (
+      <Flex align="center" justify="space-between" gap="small">
+        {value}
+        <CopyButton
+          text={value}
+          label={label}
+          onCopied={() => void message.success(`${label} copiado`)}
+          onFailed={() => void message.error(`No se pudo copiar el ${label}`)}
+        />
+      </Flex>
+    ) : (
+      '—'
+    );
   return (
     <Result
       status={pending ? 'warning' : 'success'}
@@ -435,8 +479,8 @@ function Confirmation({ created }: { created: CreatedBooking }) {
           title="Datos para la transferencia"
           items={[
             { key: 'amount', label: 'Monto', children: pesos(booking.amountDueCents) },
-            { key: 'alias', label: 'Alias', children: payment.alias ?? '—' },
-            { key: 'cbu', label: 'CBU/CVU', children: payment.cbu ?? '—' },
+            { key: 'alias', label: 'Alias', children: copyable(payment.alias, 'alias') },
+            { key: 'cbu', label: 'CBU/CVU', children: copyable(payment.cbu, 'CBU') },
             { key: 'holder', label: 'Titular', children: payment.holder ?? '—' },
             ...(booking.paymentDueAt
               ? [{ key: 'due', label: 'Hasta', children: whenLabel(booking.paymentDueAt) }]

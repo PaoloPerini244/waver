@@ -17,16 +17,16 @@ import {
   Grid,
   Layout,
   Menu,
-  Segmented,
+  Tooltip,
   Typography,
   theme,
   type MenuProps,
 } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useLogout, useMe } from '../api/accounts.ts';
+import { Reveal, SwapIcon, useGlidePill } from '../craft/index.tsx';
 import { useThemeMode } from '../theme-mode.tsx';
-import type { ThemeMode } from '../theme.ts';
 
 type MenuItems = NonNullable<MenuProps['items']>;
 
@@ -65,6 +65,11 @@ export function AppShell({
   const { token } = theme.useToken();
   const isMobile = Grid.useBreakpoint().md === false;
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const { pathname } = useLocation();
+  const { mode } = useThemeMode();
+  // Píldora con resorte detrás de la sección activa del menú lateral.
+  const railRef = useRef<HTMLDivElement>(null);
+  const pill = useGlidePill(railRef, [nav?.selectedKey, mode, isMobile]);
 
   const menu = nav && (
     <Menu
@@ -136,7 +141,16 @@ export function AppShell({
               borderRight: `1px solid ${token.colorBorderSecondary}`,
             }}
           >
-            {menu}
+            <div
+              ref={railRef}
+              className="craft-rail"
+              style={{ ['--craft-pill-bg' as string]: token.colorFillSecondary }}
+            >
+              {pill && (
+                <span className="craft-pill" style={{ top: pill.top, height: pill.height }} />
+              )}
+              {menu}
+            </div>
           </Layout.Sider>
         )}
         <Layout.Content
@@ -152,7 +166,8 @@ export function AppShell({
               ...(centered && { width: '100%' }),
             }}
           >
-            {children}
+            {/* Cada pantalla entra destapándose (reveal con máscara). */}
+            <Reveal key={pathname}>{children}</Reveal>
           </div>
         </Layout.Content>
       </Layout>
@@ -177,22 +192,23 @@ export function AppShell({
   );
 }
 
-/** Sol y luna: modo día o noche. */
+/** Sol y luna: un botón que alterna el modo, con el ícono cruzándose. */
 function ThemeSwitch() {
   const { mode, setMode } = useThemeMode();
+  const dark = mode === 'dark';
+  const label = dark ? 'Cambiar a modo día' : 'Cambiar a modo noche';
   return (
-    <Segmented<ThemeMode>
-      size="small"
-      aria-label="Modo de color"
-      value={mode}
-      onChange={setMode}
-      options={[
-        { value: 'light', icon: <SunOutlined aria-label="Modo día" />, tooltip: 'Modo día' },
-        { value: 'dark', icon: <MoonOutlined aria-label="Modo noche" />, tooltip: 'Modo noche' },
-      ]}
-      // A la derecha aunque no haya contexto (el Flex vacío no ocupa lugar).
-      style={{ flexShrink: 0, marginInlineStart: 'auto' }}
-    />
+    <Tooltip title={label}>
+      <Button
+        type="text"
+        shape="circle"
+        aria-label={label}
+        icon={<SwapIcon swapKey={mode}>{dark ? <SunOutlined /> : <MoonOutlined />}</SwapIcon>}
+        onClick={() => setMode(dark ? 'light' : 'dark')}
+        // A la derecha aunque no haya contexto (el Flex vacío no ocupa lugar).
+        style={{ flexShrink: 0, marginInlineStart: 'auto' }}
+      />
+    </Tooltip>
   );
 }
 

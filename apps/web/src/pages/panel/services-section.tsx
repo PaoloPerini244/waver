@@ -1,20 +1,10 @@
 import type { Service, ServiceInput } from '@waver/shared';
-import {
-  Button,
-  Flex,
-  Form,
-  Input,
-  InputNumber,
-  Modal,
-  Popconfirm,
-  Table,
-  Tag,
-  Typography,
-} from 'antd';
+import { App, Button, Flex, Form, Input, InputNumber, Modal, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useBusinessActions, useServices } from '../../api/businesses.ts';
 import { showFieldErrors } from '../../api/client.ts';
 import { pesos, usePanel, useNotify } from './panel-context.ts';
+import { confirmHold, Handoff, ProgressButton, TableSkeleton } from '../../craft/index.tsx';
 
 type FormValues = Omit<ServiceInput, 'priceCents'> & { price: number };
 
@@ -23,6 +13,7 @@ export function ServicesSection() {
   const services = useServices(businessId);
   const { saveService, archiveService } = useBusinessActions(businessId);
   const notify = useNotify();
+  const { modal } = App.useApp();
   const [editing, setEditing] = useState<Service | 'new' | null>(null);
   const [form] = Form.useForm<FormValues>();
 
@@ -68,62 +59,76 @@ export function ServicesSection() {
           </Button>
         )}
       </Flex>
-      <Table<Service>
-        rowKey="id"
-        loading={services.isPending}
-        dataSource={services.data?.data}
-        pagination={false}
-        scroll={{ x: true }}
-        columns={[
-          {
-            title: 'Servicio',
-            render: (_, s) => (
-              <>
-                {s.name} {s.archivedAt && <Tag>Archivado</Tag>}
-              </>
-            ),
-          },
-          { title: 'Duración', render: (_, s) => `${s.durationMinutes} min` },
-          {
-            title: 'Preparación',
-            render: (_, s) => `${s.bufferBeforeMinutes} antes · ${s.bufferAfterMinutes} después`,
-          },
-          { title: 'Precio', render: (_, s) => pesos(s.priceCents) },
-          {
-            title: '',
-            render: (_, s) =>
-              isAdmin &&
-              !s.archivedAt && (
-                <Flex gap="small">
-                  <Button size="small" onClick={() => open(s)}>
-                    Editar
-                  </Button>
-                  <Popconfirm
-                    title="¿Archivar el servicio?"
-                    description="Deja de ofrecerse para reservar."
-                    onConfirm={() =>
-                      archiveService.mutate(s.id, {
-                        onSuccess: notify.ok('Servicio archivado'),
-                        onError: notify.fail,
-                      })
-                    }
-                  >
-                    <Button size="small" danger>
+      <Handoff loading={services.isPending} skeleton={<TableSkeleton />}>
+        <Table<Service>
+          rowKey="id"
+          dataSource={services.data?.data}
+          pagination={false}
+          scroll={{ x: true }}
+          columns={[
+            {
+              title: 'Servicio',
+              render: (_, s) => (
+                <>
+                  {s.name} {s.archivedAt && <Tag>Archivado</Tag>}
+                </>
+              ),
+            },
+            { title: 'Duración', render: (_, s) => `${s.durationMinutes} min` },
+            {
+              title: 'Preparación',
+              render: (_, s) => `${s.bufferBeforeMinutes} antes · ${s.bufferAfterMinutes} después`,
+            },
+            { title: 'Precio', render: (_, s) => pesos(s.priceCents) },
+            {
+              title: '',
+              render: (_, s) =>
+                isAdmin &&
+                !s.archivedAt && (
+                  <Flex gap="small">
+                    <Button size="small" onClick={() => open(s)}>
+                      Editar
+                    </Button>
+                    <Button
+                      size="small"
+                      danger
+                      onClick={() =>
+                        confirmHold(modal, {
+                          title: '¿Archivar el servicio?',
+                          content: 'Deja de ofrecerse para reservar.',
+                          okText: 'Archivar',
+                          onConfirm: () =>
+                            archiveService.mutate(s.id, {
+                              onSuccess: notify.ok('Servicio archivado'),
+                              onError: notify.fail,
+                            }),
+                        })
+                      }
+                    >
                       Archivar
                     </Button>
-                  </Popconfirm>
-                </Flex>
-              ),
-          },
-        ]}
-      />
+                  </Flex>
+                ),
+            },
+          ]}
+        />
+      </Handoff>
       <Modal
         title={editing === 'new' ? 'Nuevo servicio' : 'Editar servicio'}
         open={editing !== null}
         onCancel={() => setEditing(null)}
-        onOk={() => form.submit()}
-        okText="Guardar"
-        confirmLoading={saveService.isPending}
+        footer={(_, { CancelBtn }) => (
+          <>
+            <CancelBtn />
+            <ProgressButton
+              type="primary"
+              busy={saveService.isPending}
+              onClick={() => form.submit()}
+            >
+              Guardar
+            </ProgressButton>
+          </>
+        )}
         forceRender
       >
         <Form form={form} layout="vertical" onFinish={onFinish}>

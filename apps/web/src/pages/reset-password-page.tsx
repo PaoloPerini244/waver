@@ -1,5 +1,6 @@
 import { passwordSchema } from '@waver/shared';
 import { Alert, Button, Form, Input, Result } from 'antd';
+import { ProgressButton } from '../craft/index.tsx';
 import { Link, useSearchParams } from 'react-router';
 import { useResetPassword } from '../api/accounts.ts';
 import { fieldErrorsOf, showFieldErrors } from '../api/client.ts';
@@ -90,9 +91,9 @@ export function ResetPasswordPage() {
             />
           </Form.Item>
         )}
-        <Button type="primary" htmlType="submit" block loading={reset.isPending}>
+        <ProgressButton type="primary" htmlType="submit" block busy={reset.isPending}>
           Guardar contraseña
-        </Button>
+        </ProgressButton>
       </Form>
     </AuthCard>
   );

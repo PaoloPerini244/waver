@@ -1,5 +1,6 @@
 import type { AvailabilityRule, Resource } from '@waver/shared';
 import {
+  App,
   Button,
   Checkbox,
   Drawer,
@@ -7,7 +8,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Space,
   Table,
   Tag,
@@ -25,6 +25,7 @@ import {
 import { hasFutureBookings } from '../../api/client.ts';
 import { usePanel, useNotify } from './panel-context.ts';
 import { ReassignModal } from './reassign-modal.tsx';
+import { confirmHold, Handoff, ProgressButton, TableSkeleton } from '../../craft/index.tsx';
 
 const weekdays = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const weekOrder = [1, 2, 3, 4, 5, 6, 0];
@@ -35,6 +36,7 @@ export function ResourcesSection() {
   const services = useServices(businessId);
   const { saveResource, archiveResource, setResourceServices } = useBusinessActions(businessId);
   const notify = useNotify();
+  const { modal } = App.useApp();
   const [editing, setEditing] = useState<Resource | 'new' | null>(null);
   const [schedule, setSchedule] = useState<Resource | null>(null);
   const [reassigning, setReassigning] = useState<Resource | null>(null);
@@ -77,59 +79,66 @@ export function ResourcesSection() {
       <Typography.Paragraph type="secondary">
         Un recurso es quien atiende o lo que se reserva: una persona, una silla, una sala.
       </Typography.Paragraph>
-      <Table<Resource>
-        rowKey="id"
-        loading={resources.isPending}
-        dataSource={resources.data?.data}
-        pagination={false}
-        scroll={{ x: true }}
-        columns={[
-          {
-            title: 'Recurso',
-            render: (_, r) => (
-              <>
-                {r.name} {r.archivedAt && <Tag>Archivado</Tag>}
-              </>
-            ),
-          },
-          {
-            title: 'Servicios',
-            render: (_, r) => r.serviceIds.map((id) => <Tag key={id}>{serviceName(id)}</Tag>),
-          },
-          {
-            title: '',
-            render: (_, r) =>
-              !r.archivedAt && (
-                <Flex gap="small" wrap>
-                  <Button size="small" onClick={() => setSchedule(r)}>
-                    Horario
-                  </Button>
-                  {isAdmin && (
-                    <>
-                      <Button size="small" onClick={() => open(r)}>
-                        Editar
-                      </Button>
-                      <Popconfirm
-                        title="¿Archivar el recurso?"
-                        onConfirm={() =>
-                          archiveResource.mutate(r.id, {
-                            onSuccess: notify.ok('Recurso archivado'),
-                            onError: (error) =>
-                              hasFutureBookings(error) ? setReassigning(r) : notify.fail(error),
-                          })
-                        }
-                      >
-                        <Button size="small" danger>
+      <Handoff loading={resources.isPending} skeleton={<TableSkeleton />}>
+        <Table<Resource>
+          rowKey="id"
+          dataSource={resources.data?.data}
+          pagination={false}
+          scroll={{ x: true }}
+          columns={[
+            {
+              title: 'Recurso',
+              render: (_, r) => (
+                <>
+                  {r.name} {r.archivedAt && <Tag>Archivado</Tag>}
+                </>
+              ),
+            },
+            {
+              title: 'Servicios',
+              render: (_, r) => r.serviceIds.map((id) => <Tag key={id}>{serviceName(id)}</Tag>),
+            },
+            {
+              title: '',
+              render: (_, r) =>
+                !r.archivedAt && (
+                  <Flex gap="small" wrap>
+                    <Button size="small" onClick={() => setSchedule(r)}>
+                      Horario
+                    </Button>
+                    {isAdmin && (
+                      <>
+                        <Button size="small" onClick={() => open(r)}>
+                          Editar
+                        </Button>
+                        <Button
+                          size="small"
+                          danger
+                          onClick={() =>
+                            confirmHold(modal, {
+                              title: '¿Archivar el recurso?',
+                              okText: 'Archivar',
+                              onConfirm: () =>
+                                archiveResource.mutate(r.id, {
+                                  onSuccess: notify.ok('Recurso archivado'),
+                                  onError: (error) =>
+                                    hasFutureBookings(error)
+                                      ? setReassigning(r)
+                                      : notify.fail(error),
+                                }),
+                            })
+                          }
+                        >
                           Archivar
                         </Button>
-                      </Popconfirm>
-                    </>
-                  )}
-                </Flex>
-              ),
-          },
-        ]}
-      />
+                      </>
+                    )}
+                  </Flex>
+                ),
+            },
+          ]}
+        />
+      </Handoff>
       {reassigning && (
         <ReassignModal
           businessId={businessId}
@@ -146,9 +155,18 @@ export function ResourcesSection() {
         title={editing === 'new' ? 'Nuevo recurso' : 'Editar recurso'}
         open={editing !== null}
         onCancel={() => setEditing(null)}
-        onOk={() => form.submit()}
-        okText="Guardar"
-        confirmLoading={saveResource.isPending || setResourceServices.isPending}
+        footer={(_, { CancelBtn }) => (
+          <>
+            <CancelBtn />
+            <ProgressButton
+              type="primary"
+              busy={saveResource.isPending || setResourceServices.isPending}
+              onClick={() => form.submit()}
+            >
+              Guardar
+            </ProgressButton>
+          </>
+        )}
         forceRender
       >
         <Form form={form} layout="vertical" onFinish={(v) => void onFinish(v)}>
@@ -232,9 +250,9 @@ function ScheduleDrawer({
       size="large"
       extra={
         editable && (
-          <Button type="primary" onClick={save} loading={setAvailability.isPending}>
+          <ProgressButton type="primary" onClick={save} busy={setAvailability.isPending}>
             Guardar
-          </Button>
+          </ProgressButton>
         )
       }
     >

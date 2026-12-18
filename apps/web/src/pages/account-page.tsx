@@ -20,6 +20,7 @@ import {
   Spin,
   Typography,
 } from 'antd';
+import { HoldButton, ProgressButton } from '../craft/index.tsx';
 import { ShopOutlined } from '@ant-design/icons';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { useDeleteAccount, useMe, useResendVerification, useUpdateMe } from '../api/accounts.ts';
@@ -138,9 +139,9 @@ function Account({ user, businesses }: { user: User; businesses: Membership[] })
                   >
                     <Input type="tel" autoComplete="tel" />
                   </Form.Item>
-                  <Button type="primary" htmlType="submit" loading={update.isPending}>
+                  <ProgressButton type="primary" htmlType="submit" busy={update.isPending}>
                     Guardar
-                  </Button>
+                  </ProgressButton>
                 </Form>
               </Card>
             </Flex>
@@ -203,13 +204,26 @@ function PrivacyCard() {
       <Modal
         title="Borrar mi cuenta"
         open={open}
-        okText="Borrar para siempre"
-        okButtonProps={{ danger: true, loading: remove.isPending }}
-        cancelText="Cancelar"
-        onOk={() => form.submit()}
         onCancel={() => setOpen(false)}
+        // Destructivo: se confirma manteniendo apretado (hold to confirm), no con un clic suelto.
+        footer={
+          <>
+            <Button onClick={() => setOpen(false)}>Cancelar</Button>
+            <HoldButton
+              type="primary"
+              danger
+              loading={remove.isPending}
+              onConfirm={() => form.submit()}
+            >
+              Borrar para siempre
+            </HoldButton>
+          </>
+        }
         destroyOnHidden
       >
+        <Typography.Paragraph type="secondary">
+          Mantené apretado «Borrar para siempre» para confirmar.
+        </Typography.Paragraph>
         <Form form={form} layout="vertical" onFinish={onDelete} requiredMark={false}>
           <Form.Item
             name="password"

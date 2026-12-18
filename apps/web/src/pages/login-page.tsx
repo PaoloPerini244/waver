@@ -1,5 +1,6 @@
 import { emailSchema, type LoginInput, type Me, type MfaMethod } from '@waver/shared';
 import { Alert, Button, Flex, Form, Input, Typography } from 'antd';
+import { ProgressButton } from '../craft/index.tsx';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useLogin, useLoginMfa, useLoginMfaResend } from '../api/accounts.ts';
@@ -79,9 +80,9 @@ export function LoginPage() {
             />
           </Form.Item>
         )}
-        <Button type="primary" htmlType="submit" block loading={login.isPending}>
+        <ProgressButton type="primary" htmlType="submit" block busy={login.isPending}>
           Entrar
-        </Button>
+        </ProgressButton>
       </Form>
     </AuthCard>
   );
@@ -161,9 +162,9 @@ function SecondFactor({
             Volver a entrar
           </Button>
         ) : (
-          <Button type="primary" htmlType="submit" block loading={loginMfa.isPending}>
+          <ProgressButton type="primary" htmlType="submit" block busy={loginMfa.isPending}>
             Verificar
-          </Button>
+          </ProgressButton>
         )}
         {byEmail && !recovery && !expired && (
           <div style={{ marginTop: 8 }}>

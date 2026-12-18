@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   platformAuditRowSchema,
   platformBusinessRowSchema,
@@ -75,10 +75,15 @@ export const usePlatformSecurity = () => usePlatformRead('security', platformSec
 export const usePlatformOperation = () => usePlatformRead('operation', platformOperationSchema);
 export const usePlatformPrivacy = () => usePlatformRead('privacy', platformPrivacySchema);
 
-export function usePlatformBusiness(id: string) {
-  return useQuery({
+/** Detalle de un negocio; la lista lo pide antes de navegar (prefetch) para que el detalle llegue listo. */
+export const platformBusinessQuery = (id: string) =>
+  queryOptions({
     queryKey: ['platform', 'business', id],
     queryFn: () => apiRequest(`/platform/businesses/${id}`, { schema: platformBusinessSchema }),
     retry: false,
+    staleTime: 30_000,
   });
+
+export function usePlatformBusiness(id: string) {
+  return useQuery(platformBusinessQuery(id));
 }

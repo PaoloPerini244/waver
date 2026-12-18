@@ -1,5 +1,6 @@
 import { totpCodeSchema, type MfaDisableInput, type MfaMethod } from '@waver/shared';
 import { Alert, Button, Card, Flex, Form, Input, Modal, QRCode, Radio, Typography } from 'antd';
+import { HoldButton, ProgressButton } from '../craft/index.tsx';
 import { useState } from 'react';
 import {
   useEmailMfaCode,
@@ -121,9 +122,9 @@ function PasswordStep({
         <Input.Password autoComplete="current-password" />
       </Form.Item>
       <Flex gap="small" wrap>
-        <Button type="primary" htmlType="submit" loading={loading}>
+        <ProgressButton type="primary" htmlType="submit" busy={loading}>
           Empezar
-        </Button>
+        </ProgressButton>
         <Button onClick={onCancel}>Cancelar</Button>
       </Flex>
     </Form>
@@ -179,9 +180,9 @@ function EmailEnableFlow({
           </Form.Item>
         )}
         <Flex gap="small" wrap>
-          <Button type="primary" htmlType="submit" loading={enable.isPending}>
+          <ProgressButton type="primary" htmlType="submit" busy={enable.isPending}>
             Activar
-          </Button>
+          </ProgressButton>
           <Button onClick={onCancel}>Cancelar</Button>
         </Flex>
       </Form>
@@ -248,9 +249,9 @@ function EnableFlow({
           </Form.Item>
         )}
         <Flex gap="small" wrap>
-          <Button type="primary" htmlType="submit" loading={enable.isPending}>
+          <ProgressButton type="primary" htmlType="submit" busy={enable.isPending}>
             Activar
-          </Button>
+          </ProgressButton>
           <Button onClick={onCancel}>Cancelar</Button>
         </Flex>
       </Form>
@@ -376,8 +377,14 @@ export function MfaCard() {
         title="Generar códigos de recuperación nuevos"
         open={regenerating}
         onCancel={() => setRegenerating(false)}
-        okText="Generar"
-        okButtonProps={{ htmlType: 'submit', loading: regenerate.isPending }}
+        footer={(_, { CancelBtn }) => (
+          <>
+            <CancelBtn />
+            <ProgressButton type="primary" htmlType="submit" busy={regenerate.isPending}>
+              Generar
+            </ProgressButton>
+          </>
+        )}
         destroyOnHidden
         modalRender={(dom) => (
           <Form
@@ -405,8 +412,19 @@ export function MfaCard() {
         title="Desactivar el segundo factor"
         open={disabling}
         onCancel={() => setDisabling(false)}
-        okText="Desactivar"
-        okButtonProps={{ danger: true, htmlType: 'submit', loading: disable.isPending }}
+        footer={
+          <>
+            <Button onClick={() => setDisabling(false)}>Volver</Button>
+            <HoldButton
+              type="primary"
+              danger
+              loading={disable.isPending}
+              onConfirm={() => disableForm.submit()}
+            >
+              Desactivar
+            </HoldButton>
+          </>
+        }
         destroyOnHidden
         modalRender={(dom) => (
           <Form
@@ -425,6 +443,9 @@ export function MfaCard() {
           </Form>
         )}
       >
+        <Typography.Paragraph type="secondary">
+          Mantené apretado «Desactivar» para confirmar.
+        </Typography.Paragraph>
         <Form.Item
           name="password"
           label="Tu contraseña"

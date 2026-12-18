@@ -29,5 +29,14 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Plantillas de uiux-craft copiadas tal cual: sincronizan medidas del DOM en efectos a propósito.
+    files: ['apps/web/src/craft/**'],
+    rules: {
+      'react-hooks/set-state-in-effect': 'off',
+      'react-hooks/exhaustive-deps': 'off',
+      'react-refresh/only-export-components': 'off',
+    },
+  },
   prettier,
 );

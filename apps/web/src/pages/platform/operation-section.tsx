@@ -2,7 +2,8 @@ import type { PlatformOperation } from '@waver/shared';
 import { Alert, Card, Descriptions, Flex, Progress, Table, Tag } from 'antd';
 import { usePlatformOperation } from '../../api/platform.ts';
 import { size, when } from './format.ts';
-import { Block, Loading, PlatformError, Stat } from './platform-common.tsx';
+import { Handoff } from '../../craft/index.tsx';
+import { Block, PlatformError, SectionSkeleton, Stat } from './platform-common.tsx';
 
 /** El Worker llama cada 15 minutos: más de media hora sin pulso es una alarma. */
 const CRON_LATE_MS = 30 * 60_000;
@@ -30,13 +31,26 @@ function CronState({ cron, now }: { cron: PlatformOperation['cron']; now: number
   );
 }
 
+type Data = NonNullable<ReturnType<typeof usePlatformOperation>['data']>;
+
 /** Salud de la API, la cola y el cron, errores, versión desplegada, backups y topes del plan. */
 export default function OperationSection() {
   const operation = usePlatformOperation();
-  if (operation.isPending) return <Loading />;
-  if (operation.isError) return <PlatformError error={operation.error} />;
-  const { api, database, queue, failedJobs, cron, apiErrors, recentErrors, backups } =
-    operation.data;
+  return (
+    <Handoff loading={operation.isPending} skeleton={<SectionSkeleton cards={4} />}>
+      {operation.isError ? (
+        <PlatformError error={operation.error} />
+      ) : (
+        operation.data && (
+          <OperationSectionView data={operation.data} now={operation.dataUpdatedAt} />
+        )
+      )}
+    </Handoff>
+  );
+}
+
+function OperationSectionView({ data, now }: { data: Data; now: number }) {
+  const { api, database, queue, failedJobs, cron, apiErrors, recentErrors, backups } = data;
   const used = Math.min(100, Math.round((database.sizeBytes / database.limitBytes) * 100));
   return (
     <Flex vertical gap="middle">
@@ -55,7 +69,7 @@ export default function OperationSection() {
             {
               key: 'cronState',
               label: 'Cron',
-              children: <CronState cron={cron} now={operation.dataUpdatedAt} />,
+              children: <CronState cron={cron} now={now} />,
             },
             { key: 'runs', label: 'Corridas del cron (24 h)', children: cron.runs24h },
             {

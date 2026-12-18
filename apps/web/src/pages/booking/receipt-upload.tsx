@@ -1,5 +1,6 @@
 import { RECEIPT_MAX_BYTES, receiptContentTypes, type Booking } from '@waver/shared';
-import { Alert, App, Button, Flex, Typography, Upload } from 'antd';
+import { Alert, App, Flex, Typography, Upload } from 'antd';
+import { ProgressButton } from '../../craft/index.tsx';
 import { useUploadReceipt } from '../../api/payments.ts';
 import { pesos } from '../panel/panel-context.ts';
 import { whenLabel } from './format.ts';
@@ -47,9 +48,9 @@ export function ReceiptUpload({ booking, token }: { booking: Booking; token: str
         . Si no llega a tiempo, el turno se libera.
       </Typography.Text>
       <Upload accept={receiptContentTypes.join(',')} showUploadList={false} beforeUpload={pick}>
-        <Button type="primary" loading={upload.isPending}>
+        <ProgressButton type="primary" busy={upload.isPending}>
           Subir comprobante
-        </Button>
+        </ProgressButton>
       </Upload>
       <Typography.Text type="secondary">JPG, PNG, WEBP o PDF, hasta 5 MB.</Typography.Text>
     </Flex>

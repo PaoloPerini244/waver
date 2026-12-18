@@ -1,7 +1,7 @@
 import { RobotOutlined } from '@ant-design/icons';
 import type { DemoAccessResponse } from '@waver/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Flex, Form, Grid, Input, Space, Spin, Tabs, Typography } from 'antd';
+import { Alert, Button, Flex, Form, Grid, Input, Skeleton, Space, Tabs, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -15,6 +15,7 @@ import {
 import { AuthCard } from '../components/auth-card.tsx';
 import { BotChat } from '../components/bot-chat.tsx';
 import { BusinessViewPanel } from '../components/business-view-panel.tsx';
+import { ProgressButton } from '../craft/index.tsx';
 
 /**
  * `/probar`: el bot de turnos con IA, solo con código de invitación: la compuerta, el chat y al
@@ -110,9 +111,10 @@ export function TryBotPage() {
   if (saved && check.isPending) {
     return (
       <AuthCard title="Probá el bot">
-        <Spin description="Comprobando tu código…">
-          <div style={{ minHeight: 80 }} />
-        </Spin>
+        <Flex vertical gap="small" aria-busy aria-label="Comprobando tu código…">
+          <Skeleton active title={false} paragraph={{ rows: 2 }} />
+          <Skeleton.Button active block />
+        </Flex>
       </AuthCard>
     );
   }
@@ -143,9 +145,9 @@ export function TryBotPage() {
         >
           <Input placeholder="WV-XXXX-XXXX-XXXX" autoComplete="off" autoFocus />
         </Form.Item>
-        <Button type="primary" htmlType="submit" block loading={check.isPending}>
+        <ProgressButton type="primary" htmlType="submit" block busy={check.isPending}>
           Entrar al bot
-        </Button>
+        </ProgressButton>
       </Form>
     </AuthCard>
   );

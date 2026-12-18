@@ -10,6 +10,7 @@ const viewports = [
 
 async function expectFits(page: Page) {
   await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
+  await expect(page.locator('.ant-skeleton')).toHaveCount(0);
   const overflow = await page
     .locator('html')
     .evaluate((html) => html.scrollWidth - html.clientWidth);

@@ -6,7 +6,8 @@ import { useMe } from '../../api/accounts.ts';
 import { usePlatformSummary } from '../../api/platform.ts';
 import { PersonShell } from '../../components/app-shell.tsx';
 import { NotFoundPage } from '../not-found-page.tsx';
-import { Block, Loading, PlatformError, Stat } from './platform-common.tsx';
+import { Handoff } from '../../craft/index.tsx';
+import { Block, Loading, PlatformError, SectionSkeleton, Stat } from './platform-common.tsx';
 
 const TrendChart = lazy(() => import('./trend-chart.tsx'));
 const BusinessesSection = lazy(() => import('./businesses-section.tsx'));
@@ -65,7 +66,7 @@ export function PlatformPage({ section = 'summary' }: { section?: PlatformSectio
           onChange={(key) => void navigate(key)}
           style={{ marginBottom: -16 }}
         />
-        <Suspense fallback={<Loading />}>
+        <Suspense fallback={<SectionSkeleton />}>
           {section === 'summary' && <Summary />}
           {section === 'businesses' && <BusinessesSection />}
           {section === 'business' && <BusinessDetail />}
@@ -83,11 +84,12 @@ export function PlatformPage({ section = 'summary' }: { section?: PlatformSectio
 function Summary() {
   const summary = usePlatformSummary();
   return (
-    <Flex vertical gap="middle">
-      {summary.isPending && <Loading />}
-      {summary.isError && <PlatformError error={summary.error} />}
-      {summary.data && <SummaryView data={summary.data} />}
-    </Flex>
+    <Handoff loading={summary.isPending} skeleton={<SectionSkeleton cards={4} />}>
+      <Flex vertical gap="middle">
+        {summary.isError && <PlatformError error={summary.error} />}
+        {summary.data && <SummaryView data={summary.data} />}
+      </Flex>
+    </Handoff>
   );
 }
 

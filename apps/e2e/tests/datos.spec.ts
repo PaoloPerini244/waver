@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { account, login } from './helpers.ts';
+import { account, hold, login } from './helpers.ts';
 
 test('descargar mis datos y borrar la cuenta', async ({ page, request }) => {
   const client = await account(request, 'Para Borrar');
@@ -14,12 +14,12 @@ test('descargar mis datos y borrar la cuenta', async ({ page, request }) => {
   await page.getByRole('button', { name: 'Borrar mi cuenta' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Escribí tu contraseña para confirmar').fill('no es la clave');
-  await dialog.getByRole('button', { name: 'Borrar para siempre' }).click();
+  await hold(page, dialog.getByRole('button', { name: 'Borrar para siempre' }));
   await expect(dialog.getByText('La contraseña no es correcta')).toBeVisible();
   await dialog
     .getByLabel('Escribí tu contraseña para confirmar')
     .fill('una clave bien larga para e2e');
-  await dialog.getByRole('button', { name: 'Borrar para siempre' }).click();
+  await hold(page, dialog.getByRole('button', { name: 'Borrar para siempre' }));
   await expect(page).toHaveURL(/\/$/);
 
   await page.goto('/entrar');

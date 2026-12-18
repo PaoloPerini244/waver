@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import pg from 'pg';
 
 export const password = 'una clave bien larga para e2e';
@@ -281,4 +281,12 @@ export async function demoInvite(kind: 'bot' | 'signup' = 'bot', label = 'E2E') 
     await client.end();
   }
   return code;
+}
+
+/** Mantiene apretado un botón con hold to confirm (HoldButton) hasta que se llena. */
+export async function hold(page: Page, button: Locator) {
+  await button.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(1500);
+  await page.mouse.up();
 }
