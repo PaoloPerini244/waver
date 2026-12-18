@@ -753,7 +753,8 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
   const header = `${todayLine(now, business.timezone)}\n${businessLines(business, catalog)}`;
   const messages = buildMessages(input, header);
   trace.push({ step: 'bot_history', ms: at(), detail: String(messages.length) });
-  const maxRounds = deps.maxToolRounds ?? 2;
+  // Tres: el modelo suele pedir las herramientas de a una (datos, horarios y propuesta).
+  const maxRounds = deps.maxToolRounds ?? 3;
   const totals = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0 };
   const tools: string[] = [];
   let text: string;

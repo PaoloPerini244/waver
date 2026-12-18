@@ -132,7 +132,8 @@ async function localTarget(): Promise<Target> {
     );
   }
   const model = arg('model') ?? process.env.BOT_MODEL ?? 'gemini-3.5-flash-lite';
-  const logger = pino({ level: 'silent' });
+  // Solo los errores: si la reserva por botón falla, el motivo queda en el log de la corrida.
+  const logger = pino({ level: 'error' });
   const owner = createDatabase(ownerUrl, { max: 1 });
   const db = createDatabase(appUrl, { max: 4 });
   const { error } = await migrateToLatest(owner);
