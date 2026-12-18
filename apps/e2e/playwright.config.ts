@@ -18,6 +18,8 @@ export default defineConfig({
     locale: 'es-AR',
     timezoneId: 'America/Argentina/Cordoba',
     trace: 'retain-on-failure',
+    // Sin animaciones (craft y antd): los popups quedan quietos y los clics no esperan transiciones.
+    reducedMotion: 'reduce',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
