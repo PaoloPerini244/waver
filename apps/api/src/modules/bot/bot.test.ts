@@ -447,9 +447,41 @@ describe('reservar por el bot', () => {
         session,
         now: () => now,
       },
-      { history: [], text: 'Lucía Pérez, lucia@example.com' },
+      { history: [], text: 'Lucía Pérez, lucia@example.com, 11 5555 0000' },
     );
     expect(session.saved).toEqual(cliente);
+  });
+
+  it('guardar_mis_datos no guarda un mail ni un teléfono que el cliente no escribió', async () => {
+    const seen: LlmRequest[] = [];
+    const session = fakeSession();
+    const result = await respond(
+      {
+        llm: scripted(
+          [
+            call('guardar_mis_datos', {
+              nombre: 'Juan Prueba',
+              mail: 'juan@example.com',
+              telefono: '11 4444 0000',
+              respuestas: [{ campo: 1, valor: 'No' }],
+            }),
+            { model: 'x', content: [], stop_reason: 'end_turn', usage },
+          ],
+          seen,
+        ),
+        model: 'x',
+        data: fakeData(),
+        session,
+        now: () => now,
+      },
+      { history: [], text: 'Soy Juan Prueba, quiero un corte mañana a las 10' },
+    );
+    const results = seen[1]?.messages.at(-1)?.content as { content: string }[];
+    expect(JSON.parse(results[0]?.content ?? '{}')).toMatchObject({ error: 'datos_no_dados' });
+    expect(session.saved).toBeNull();
+    // La vuelta final vacía se reintentó y quedó la respuesta fija que pide los datos.
+    expect(seen).toHaveLength(3);
+    expect(result.reply).toEqual({ kind: 'text', body: DATA_REPLY });
   });
 
   it('proponer_turno pide los datos antes', async () => {

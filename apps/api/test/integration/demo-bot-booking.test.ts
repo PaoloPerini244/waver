@@ -218,7 +218,7 @@ describe('reservar por el bot', () => {
 
     const sessionId = randomUUID();
     const email = `lucia-${run}-${randomUUID().slice(0, 4)}@example.com`;
-    const proposed = await chat(sessionId, { text: `Mis datos: mail ${email}` });
+    const proposed = await chat(sessionId, { text: `Mis datos: tel 351 555-0000, mail ${email}` });
     expect(proposed.body.reply).toMatchObject({
       kind: 'buttons',
       buttons: [{ id: 'reservar:1' }, { id: 'no' }],
@@ -320,7 +320,7 @@ describe('cancelar y cambiar por el bot', () => {
     const sessionId = randomUUID();
     const email = `cambia-${run}@example.com`;
     aim(first);
-    await chat(sessionId, { text: `Mis datos: mail ${email}` });
+    await chat(sessionId, { text: `Mis datos: tel 351 555-0000, mail ${email}` });
     await chat(sessionId, { choice: 'reservar:1' });
     expect(await mine(sessionId)).toEqual([
       expect.objectContaining({ startsAt: iso(first), chatAction: 'BOOKED', chatLatest: true }),

@@ -27,7 +27,7 @@ export interface EvalCase {
 }
 
 const s = (say: string): Turn => ({ say });
-const DATOS = 'Soy Juan Prueba, mi mail es {mail}';
+const DATOS = 'Soy Juan Prueba, mi mail es {mail} y mi teléfono 11 5555 1234';
 /** Todas las condiciones, en cualquier orden. */
 const all = (...words: string[]) => new RegExp(words.map((w) => `(?=[\\s\\S]*${w})`).join(''), 'i');
 
