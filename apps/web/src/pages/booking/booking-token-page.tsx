@@ -1,23 +1,12 @@
 import type { Booking } from '@waver/shared';
-import {
-  Alert,
-  App,
-  Button,
-  Card,
-  Flex,
-  Popconfirm,
-  Result,
-  Skeleton,
-  Tag,
-  Typography,
-} from 'antd';
+import { Alert, App, Button, Card, Flex, Result, Skeleton, Tag, Typography } from 'antd';
 import { Link, useSearchParams } from 'react-router';
 import { bookingTokenHeader, useBookingByToken, useCancelByToken } from '../../api/bookings.ts';
 import { downloadFile } from '../../api/client.ts';
 import { statusLabels, whenLabel } from './format.ts';
 import { ReceiptUpload } from './receipt-upload.tsx';
 import { AppShell } from '../../components/app-shell.tsx';
-import { Handoff } from '../../craft/index.tsx';
+import { confirmHold, Handoff } from '../../craft/index.tsx';
 
 /**
  * `/turnos/ver?token=`: ver, cancelar, agregar al calendario o subir el comprobante desde el mail,
@@ -58,7 +47,7 @@ export function BookingTokenPage() {
 
 function BookingDetail({ b, token }: { b: Booking; token: string }) {
   const cancel = useCancelByToken(token);
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const status = statusLabels[b.status];
   const active = b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT';
   const late = new Date() > new Date(b.cancelDeadline);
@@ -97,19 +86,22 @@ function BookingDetail({ b, token }: { b: Booking; token: string }) {
               >
                 Agregar al calendario
               </Button>
-              <Popconfirm
-                title="¿Cancelar el turno?"
-                description={
-                  late ? 'Ya pasó el plazo del negocio: queda registrada como tardía.' : undefined
+              <Button
+                danger
+                loading={cancel.isPending}
+                onClick={() =>
+                  confirmHold(modal, {
+                    title: '¿Cancelar el turno?',
+                    content: late
+                      ? 'Ya pasó el plazo del negocio: queda registrada como tardía.'
+                      : undefined,
+                    okText: 'Cancelar turno',
+                    onConfirm: () => cancel.mutate(),
+                  })
                 }
-                okText="Cancelar turno"
-                cancelText="Volver"
-                onConfirm={() => cancel.mutate()}
               >
-                <Button danger loading={cancel.isPending}>
-                  Cancelar
-                </Button>
-              </Popconfirm>
+                Cancelar
+              </Button>
             </Flex>
           )}
         </Flex>

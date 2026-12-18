@@ -1,4 +1,5 @@
-import { Alert, Button, Result } from 'antd';
+import { Alert, Result } from 'antd';
+import { ProgressButton } from '../craft/index.tsx';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useMe } from '../api/accounts.ts';
 import { useAcceptInvitation } from '../api/businesses.ts';
@@ -29,10 +30,10 @@ export function AcceptInvitationPage() {
             Vas a sumarte con tu cuenta <strong>{me.data.user.email}</strong>. La invitación tiene
             que ser para ese mismo mail.
           </p>
-          <Button
+          <ProgressButton
             type="primary"
             block
-            loading={accept.isPending}
+            busy={accept.isPending}
             onClick={() =>
               accept.mutate(token, {
                 onSuccess: (membership) => void navigate(`/panel/${membership.businessId}`),
@@ -40,7 +41,7 @@ export function AcceptInvitationPage() {
             }
           >
             Aceptar la invitación
-          </Button>
+          </ProgressButton>
           <p>
             <Link to="/cuenta">Volver a mi cuenta</Link>
           </p>

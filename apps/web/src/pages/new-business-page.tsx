@@ -1,5 +1,6 @@
 import { createBusinessInputSchema, slugSchema, type CreateBusinessInput } from '@waver/shared';
-import { App, Button, Form, Input, Select } from 'antd';
+import { App, Form, Input, Select } from 'antd';
+import { ProgressButton } from '../craft/index.tsx';
 import { Navigate, useNavigate } from 'react-router';
 import { useMe } from '../api/accounts.ts';
 import { useCreateBusiness } from '../api/businesses.ts';
@@ -54,9 +55,9 @@ export function NewBusinessPage() {
         <Form.Item name="timezone" label="Zona horaria">
           <Select showSearch options={timezoneOptions} />
         </Form.Item>
-        <Button type="primary" htmlType="submit" block loading={create.isPending}>
+        <ProgressButton type="primary" htmlType="submit" block busy={create.isPending}>
           Crear negocio
-        </Button>
+        </ProgressButton>
       </Form>
     </AuthCard>
   );

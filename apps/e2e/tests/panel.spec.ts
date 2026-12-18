@@ -1,13 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
-import { bookableBusiness, login } from './helpers.ts';
-
-/** Mantiene apretado un botón con hold to confirm (HoldButton) hasta que se llena. */
-async function hold(page: Page, button: Locator) {
-  await button.hover();
-  await page.mouse.down();
-  await page.waitForTimeout(1500);
-  await page.mouse.up();
-}
+import { expect, test } from '@playwright/test';
+import { bookableBusiness, hold, login } from './helpers.ts';
 
 test('servicios: guardar con progreso y archivar manteniendo apretado', async ({
   page,

@@ -1,5 +1,6 @@
 import { emailSchema, nameSchema, passwordSchema, type RegisterInput } from '@waver/shared';
-import { Alert, Button, Form, Input, Result, Typography } from 'antd';
+import { Alert, Form, Input, Result, Typography } from 'antd';
+import { ProgressButton } from '../craft/index.tsx';
 import { useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useRegister, useSignupContinue } from '../api/accounts.ts';
@@ -83,9 +84,9 @@ export function RegisterPage() {
             <Alert type="error" showIcon title={register.error.message} />
           </Form.Item>
         )}
-        <Button type="primary" htmlType="submit" block loading={register.isPending}>
+        <ProgressButton type="primary" htmlType="submit" block busy={register.isPending}>
           Crear cuenta
-        </Button>
+        </ProgressButton>
         <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
           Al crear la cuenta aceptás la <Link to="/privacidad">política de privacidad</Link>.
         </Typography.Paragraph>

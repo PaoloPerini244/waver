@@ -36,7 +36,12 @@ export function HoldButton({
       done.current = true;
       setHolding(false);
       navigator.vibrate?.(12);
-      setTimeout(onConfirm, 220);
+      // Después de confirmar vuelve a cero: si el formulario no valida, se puede mantener otra vez.
+      setTimeout(() => {
+        onConfirm();
+        done.current = false;
+        setP(0);
+      }, 220);
     }
   };
   const begin = () => {

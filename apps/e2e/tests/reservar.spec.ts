@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { bookableBusiness, bookingLink, login, newEmail, tomorrow } from './helpers.ts';
+import { bookableBusiness, bookingLink, hold, login, newEmail, tomorrow } from './helpers.ts';
 
 test('un cliente reserva sin cuenta, el negocio lo ve y el cliente cancela desde el mail', async ({
   page,
@@ -33,6 +33,6 @@ test('un cliente reserva sin cuenta, el negocio lo ve y el cliente cancela desde
   await page.goto(await bookingLink(email));
   await expect(page.getByText('Peluquería E2E').first()).toBeVisible();
   await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
-  await page.getByRole('button', { name: 'Cancelar turno' }).click();
+  await hold(page, page.getByRole('button', { name: 'Cancelar turno' }));
   await expect(page.getByText('Cancelado')).toBeVisible();
 });
