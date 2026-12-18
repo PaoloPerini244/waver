@@ -1,13 +1,14 @@
 import type { Customer } from '@waver/shared';
-import { App, Button, Flex, Input, Popconfirm, Table, Tag, Typography } from 'antd';
+import { App, Button, Flex, Input, Table, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useCustomerActions, useCustomers } from '../../api/bookings.ts';
 import { usePanel } from './panel-context.ts';
+import { confirmHold, Handoff, TableSkeleton } from '../../craft/index.tsx';
 
 /** Fichas de clientes del negocio: buscar, ausencias, notas y bloquear la reserva online. */
 export function CustomersSection() {
   const { businessId, isAdmin } = usePanel();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [query, setQuery] = useState('');
   const customers = useCustomers(businessId, query);
   const { setBlocked } = useCustomerActions(businessId);
@@ -34,56 +35,58 @@ export function CustomersSection() {
         style={{ maxWidth: 360 }}
         aria-label="Buscar clientes"
       />
-      <Table<Customer>
-        rowKey="id"
-        loading={customers.isPending}
-        dataSource={customers.data?.data ?? []}
-        pagination={false}
-        scroll={{ x: true }}
-        columns={[
-          {
-            title: 'Nombre',
-            dataIndex: 'name',
-            render: (name: string, c) => (
-              <Flex gap="small" wrap>
-                {name}
-                {!c.hasAccount && <Tag>Sin cuenta</Tag>}
-                {c.blocked && <Tag color="red">Bloqueado</Tag>}
-              </Flex>
-            ),
-          },
-          {
-            title: 'Contacto',
-            render: (_, c) => [c.phone, c.email].filter(Boolean).join(' · ') || '—',
-          },
-          { title: 'Ausencias', dataIndex: 'noShowCount', width: 110 },
-          ...(isAdmin
-            ? [
-                {
-                  title: '',
-                  key: 'actions',
-                  render: (_: unknown, c: Customer) => (
-                    <Popconfirm
-                      title={c.blocked ? '¿Desbloquear?' : '¿Bloquear la reserva online?'}
-                      description={
-                        c.blocked
-                          ? undefined
-                          : 'No va a poder reservar desde la página del negocio.'
-                      }
-                      okText={c.blocked ? 'Desbloquear' : 'Bloquear'}
-                      cancelText="Volver"
-                      onConfirm={() => toggle(c)}
-                    >
-                      <Button size="small" danger={!c.blocked}>
+      <Handoff loading={customers.isPending} skeleton={<TableSkeleton />}>
+        <Table<Customer>
+          rowKey="id"
+          dataSource={customers.data?.data ?? []}
+          pagination={false}
+          scroll={{ x: true }}
+          columns={[
+            {
+              title: 'Nombre',
+              dataIndex: 'name',
+              render: (name: string, c) => (
+                <Flex gap="small" wrap>
+                  {name}
+                  {!c.hasAccount && <Tag>Sin cuenta</Tag>}
+                  {c.blocked && <Tag color="red">Bloqueado</Tag>}
+                </Flex>
+              ),
+            },
+            {
+              title: 'Contacto',
+              render: (_, c) => [c.phone, c.email].filter(Boolean).join(' · ') || '—',
+            },
+            { title: 'Ausencias', dataIndex: 'noShowCount', width: 110 },
+            ...(isAdmin
+              ? [
+                  {
+                    title: '',
+                    key: 'actions',
+                    render: (_: unknown, c: Customer) => (
+                      <Button
+                        size="small"
+                        danger={!c.blocked}
+                        onClick={() =>
+                          c.blocked
+                            ? toggle(c)
+                            : confirmHold(modal, {
+                                title: '¿Bloquear la reserva online?',
+                                content: 'No va a poder reservar desde la página del negocio.',
+                                okText: 'Bloquear',
+                                onConfirm: () => toggle(c),
+                              })
+                        }
+                      >
                         {c.blocked ? 'Desbloquear' : 'Bloquear'}
                       </Button>
-                    </Popconfirm>
-                  ),
-                },
-              ]
-            : []),
-        ]}
-      />
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </Handoff>
     </Flex>
   );
 }

@@ -1,21 +1,11 @@
 import type { TimeOff } from '@waver/shared';
-import {
-  Button,
-  DatePicker,
-  Flex,
-  Form,
-  Input,
-  Modal,
-  Popconfirm,
-  Select,
-  Table,
-  Typography,
-} from 'antd';
+import { App, Button, DatePicker, Flex, Form, Input, Modal, Select, Table, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { useBusinessActions, useResources, useTimeOff } from '../../api/businesses.ts';
 import { showFieldErrors } from '../../api/client.ts';
 import { usePanel, useNotify } from './panel-context.ts';
+import { confirmHold, Handoff, ProgressButton, TableSkeleton } from '../../craft/index.tsx';
 
 interface FormValues {
   resourceId: string | null;
@@ -32,6 +22,7 @@ export function TimeOffSection() {
   const resources = useResources(businessId);
   const { saveTimeOff, deleteTimeOff } = useBusinessActions(businessId);
   const notify = useNotify();
+  const { modal } = App.useApp();
   const [editing, setEditing] = useState<TimeOff | 'new' | null>(null);
   const [form] = Form.useForm<FormValues>();
 
@@ -93,50 +84,64 @@ export function TimeOffSection() {
           </Button>
         )}
       </Flex>
-      <Table<TimeOff>
-        rowKey="id"
-        loading={timeOff.isPending}
-        dataSource={timeOff.data?.data}
-        pagination={false}
-        scroll={{ x: true }}
-        columns={[
-          { title: 'Para', render: (_, t) => resourceName(t.resourceId) },
-          { title: 'Desde', render: (_, t) => format(t.startsAt) },
-          { title: 'Hasta', render: (_, t) => format(t.endsAt) },
-          { title: 'Motivo', dataIndex: 'reason' },
-          {
-            title: '',
-            render: (_, t) =>
-              canEdit(t) && (
-                <Flex gap="small">
-                  <Button size="small" onClick={() => open(t)}>
-                    Editar
-                  </Button>
-                  <Popconfirm
-                    title="¿Borrar el bloqueo?"
-                    onConfirm={() =>
-                      deleteTimeOff.mutate(t.id, {
-                        onSuccess: notify.ok('Bloqueo borrado'),
-                        onError: notify.fail,
-                      })
-                    }
-                  >
-                    <Button size="small" danger>
+      <Handoff loading={timeOff.isPending} skeleton={<TableSkeleton />}>
+        <Table<TimeOff>
+          rowKey="id"
+          dataSource={timeOff.data?.data}
+          pagination={false}
+          scroll={{ x: true }}
+          columns={[
+            { title: 'Para', render: (_, t) => resourceName(t.resourceId) },
+            { title: 'Desde', render: (_, t) => format(t.startsAt) },
+            { title: 'Hasta', render: (_, t) => format(t.endsAt) },
+            { title: 'Motivo', dataIndex: 'reason' },
+            {
+              title: '',
+              render: (_, t) =>
+                canEdit(t) && (
+                  <Flex gap="small">
+                    <Button size="small" onClick={() => open(t)}>
+                      Editar
+                    </Button>
+                    <Button
+                      size="small"
+                      danger
+                      onClick={() =>
+                        confirmHold(modal, {
+                          title: '¿Borrar el bloqueo?',
+                          okText: 'Borrar',
+                          onConfirm: () =>
+                            deleteTimeOff.mutate(t.id, {
+                              onSuccess: notify.ok('Bloqueo borrado'),
+                              onError: notify.fail,
+                            }),
+                        })
+                      }
+                    >
                       Borrar
                     </Button>
-                  </Popconfirm>
-                </Flex>
-              ),
-          },
-        ]}
-      />
+                  </Flex>
+                ),
+            },
+          ]}
+        />
+      </Handoff>
       <Modal
         title={editing === 'new' ? 'Nuevo bloqueo' : 'Editar bloqueo'}
         open={editing !== null}
         onCancel={() => setEditing(null)}
-        onOk={() => form.submit()}
-        okText="Guardar"
-        confirmLoading={saveTimeOff.isPending}
+        footer={(_, { CancelBtn }) => (
+          <>
+            <CancelBtn />
+            <ProgressButton
+              type="primary"
+              busy={saveTimeOff.isPending}
+              onClick={() => form.submit()}
+            >
+              Guardar
+            </ProgressButton>
+          </>
+        )}
         forceRender
       >
         <Form form={form} layout="vertical" onFinish={onFinish}>

@@ -1,14 +1,17 @@
 import type { Settings } from '@waver/shared';
-import { Button, Card, Flex, Form, Input, InputNumber, Radio, Typography } from 'antd';
+import { Card, Flex, Form, Input, InputNumber, Radio, Typography } from 'antd';
+import { useState } from 'react';
 import { useBusinessActions, useSettings } from '../../api/businesses.ts';
 import { showFieldErrors } from '../../api/client.ts';
 import { usePanel, useNotify } from './panel-context.ts';
+import { ProgressButton, SavedPulse } from '../../craft/index.tsx';
 
 export function SettingsSection() {
   const { businessId, isAdmin } = usePanel();
   const settings = useSettings(businessId);
   const { updateSettings } = useBusinessActions(businessId);
   const notify = useNotify();
+  const [savedAt, setSavedAt] = useState(0);
   const [form] = Form.useForm<Settings>();
   const paymentMode = Form.useWatch('paymentMode', form);
   if (!settings.data) return null;
@@ -22,7 +25,10 @@ export function SettingsSection() {
         transferCbu: nullIfEmpty(values.transferCbu),
       },
       {
-        onSuccess: notify.ok('Reglas guardadas'),
+        onSuccess: () => {
+          setSavedAt(Date.now());
+          notify.ok('Reglas guardadas')();
+        },
         onError: (error) => {
           if (!showFieldErrors(form, error)) notify.fail(error);
         },
@@ -107,9 +113,12 @@ export function SettingsSection() {
           )}
         </Card>
         {isAdmin && (
-          <Button type="primary" htmlType="submit" loading={updateSettings.isPending}>
-            Guardar
-          </Button>
+          <Flex align="center" gap="middle">
+            <ProgressButton type="primary" htmlType="submit" busy={updateSettings.isPending}>
+              Guardar
+            </ProgressButton>
+            <SavedPulse at={savedAt} />
+          </Flex>
         )}
       </Form>
     </Flex>

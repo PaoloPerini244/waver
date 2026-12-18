@@ -1,11 +1,11 @@
 import type { CustomField, CustomFieldInput } from '@waver/shared';
 import {
+  App,
   Button,
   Flex,
   Form,
   Input,
   Modal,
-  Popconfirm,
   Select,
   Switch,
   Table,
@@ -16,6 +16,7 @@ import { useState } from 'react';
 import { useBusinessActions, useCustomFields } from '../../api/businesses.ts';
 import { showFieldErrors } from '../../api/client.ts';
 import { usePanel, useNotify } from './panel-context.ts';
+import { confirmHold, Handoff, ProgressButton, TableSkeleton } from '../../craft/index.tsx';
 
 const typeLabels: Record<CustomField['type'], string> = {
   TEXT: 'Texto',
@@ -29,6 +30,7 @@ export function CustomFieldsSection() {
   const fields = useCustomFields(businessId);
   const { saveCustomField, archiveCustomField } = useBusinessActions(businessId);
   const notify = useNotify();
+  const { modal } = App.useApp();
   const [editing, setEditing] = useState<CustomField | 'new' | null>(null);
   const [form] = Form.useForm<CustomFieldInput>();
   const type = Form.useWatch('type', form);
@@ -67,58 +69,72 @@ export function CustomFieldsSection() {
           </Button>
         )}
       </Flex>
-      <Table<CustomField>
-        rowKey="id"
-        loading={fields.isPending}
-        dataSource={fields.data?.data}
-        pagination={false}
-        scroll={{ x: true }}
-        columns={[
-          {
-            title: 'Pregunta',
-            render: (_, f) => (
-              <>
-                {f.label} {f.required && <Tag color="blue">Obligatoria</Tag>}
-                {f.archivedAt && <Tag>Archivada</Tag>}
-              </>
-            ),
-          },
-          { title: 'Tipo', render: (_, f) => typeLabels[f.type] },
-          { title: 'Opciones', render: (_, f) => f.options?.join(', ') },
-          {
-            title: '',
-            render: (_, f) =>
-              isAdmin &&
-              !f.archivedAt && (
-                <Flex gap="small">
-                  <Button size="small" onClick={() => open(f)}>
-                    Editar
-                  </Button>
-                  <Popconfirm
-                    title="¿Archivar la pregunta?"
-                    onConfirm={() =>
-                      archiveCustomField.mutate(f.id, {
-                        onSuccess: notify.ok('Pregunta archivada'),
-                        onError: notify.fail,
-                      })
-                    }
-                  >
-                    <Button size="small" danger>
+      <Handoff loading={fields.isPending} skeleton={<TableSkeleton />}>
+        <Table<CustomField>
+          rowKey="id"
+          dataSource={fields.data?.data}
+          pagination={false}
+          scroll={{ x: true }}
+          columns={[
+            {
+              title: 'Pregunta',
+              render: (_, f) => (
+                <>
+                  {f.label} {f.required && <Tag color="blue">Obligatoria</Tag>}
+                  {f.archivedAt && <Tag>Archivada</Tag>}
+                </>
+              ),
+            },
+            { title: 'Tipo', render: (_, f) => typeLabels[f.type] },
+            { title: 'Opciones', render: (_, f) => f.options?.join(', ') },
+            {
+              title: '',
+              render: (_, f) =>
+                isAdmin &&
+                !f.archivedAt && (
+                  <Flex gap="small">
+                    <Button size="small" onClick={() => open(f)}>
+                      Editar
+                    </Button>
+                    <Button
+                      size="small"
+                      danger
+                      onClick={() =>
+                        confirmHold(modal, {
+                          title: '¿Archivar la pregunta?',
+                          okText: 'Archivar',
+                          onConfirm: () =>
+                            archiveCustomField.mutate(f.id, {
+                              onSuccess: notify.ok('Pregunta archivada'),
+                              onError: notify.fail,
+                            }),
+                        })
+                      }
+                    >
                       Archivar
                     </Button>
-                  </Popconfirm>
-                </Flex>
-              ),
-          },
-        ]}
-      />
+                  </Flex>
+                ),
+            },
+          ]}
+        />
+      </Handoff>
       <Modal
         title={editing === 'new' ? 'Nueva pregunta' : 'Editar pregunta'}
         open={editing !== null}
         onCancel={() => setEditing(null)}
-        onOk={() => form.submit()}
-        okText="Guardar"
-        confirmLoading={saveCustomField.isPending}
+        footer={(_, { CancelBtn }) => (
+          <>
+            <CancelBtn />
+            <ProgressButton
+              type="primary"
+              busy={saveCustomField.isPending}
+              onClick={() => form.submit()}
+            >
+              Guardar
+            </ProgressButton>
+          </>
+        )}
         forceRender
       >
         <Form form={form} layout="vertical" onFinish={onFinish}>

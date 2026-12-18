@@ -1,5 +1,5 @@
 import type { Invitation, InvitationInput, Member, MemberRole } from '@waver/shared';
-import { Button, Card, Flex, Form, Input, Popconfirm, Select, Table, Tag, Typography } from 'antd';
+import { App, Button, Card, Flex, Form, Input, Select, Table, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import {
@@ -11,6 +11,7 @@ import {
 import { hasFutureBookings, showFieldErrors } from '../../api/client.ts';
 import { usePanel, useNotify } from './panel-context.ts';
 import { ReassignModal } from './reassign-modal.tsx';
+import { confirmHold, Handoff, ProgressButton, TableSkeleton } from '../../craft/index.tsx';
 
 const roleOptions: { value: MemberRole; label: string }[] = [
   { value: 'ADMIN', label: 'Administrador' },
@@ -25,6 +26,7 @@ export function TeamSection() {
   const resources = useResources(businessId);
   const { invite, revokeInvitation, updateMember, archiveMember } = useBusinessActions(businessId);
   const notify = useNotify();
+  const { modal } = App.useApp();
   const [form] = Form.useForm<InvitationInput>();
   const [reassigning, setReassigning] = useState<Member | null>(null);
 
@@ -55,72 +57,77 @@ export function TeamSection() {
   return (
     <Flex vertical gap="middle">
       <Typography.Title level={3}>Equipo</Typography.Title>
-      <Table<Member>
-        rowKey="userId"
-        loading={members.isPending}
-        dataSource={members.data?.data.filter((m) => !m.archivedAt)}
-        pagination={false}
-        scroll={{ x: true }}
-        columns={[
-          { title: 'Nombre', render: (_, m) => `${m.name} (${m.email})` },
-          {
-            title: 'Rol',
-            render: (_, m) => (
-              <Select
-                size="small"
-                aria-label={`Rol de ${m.name}`}
-                value={m.role}
-                options={roleOptions}
-                onChange={(role) =>
-                  updateMember.mutate(
-                    { userId: m.userId, role },
-                    { onSuccess: notify.ok('Rol cambiado'), onError: notify.fail },
-                  )
-                }
-              />
-            ),
-          },
-          {
-            title: 'Recurso',
-            render: (_, m) => (
-              <Select
-                size="small"
-                aria-label={`Recurso de ${m.name}`}
-                style={{ minWidth: 140 }}
-                value={m.resourceId ?? ''}
-                options={resourceOptions}
-                onChange={(value) =>
-                  updateMember.mutate(
-                    { userId: m.userId, resourceId: value || null },
-                    { onSuccess: notify.ok('Recurso cambiado'), onError: notify.fail },
-                  )
-                }
-              />
-            ),
-          },
-          {
-            title: '',
-            render: (_, m) => (
-              <Popconfirm
-                title="¿Quitar a esta persona del negocio?"
-                onConfirm={() =>
-                  archiveMember.mutate(m.userId, {
-                    onSuccess: notify.ok('Persona quitada'),
-                    onError: (error) =>
-                      hasFutureBookings(error) && m.resourceId
-                        ? setReassigning(m)
-                        : notify.fail(error),
-                  })
-                }
-              >
-                <Button size="small" danger>
+      <Handoff loading={members.isPending} skeleton={<TableSkeleton />}>
+        <Table<Member>
+          rowKey="userId"
+          dataSource={members.data?.data.filter((m) => !m.archivedAt)}
+          pagination={false}
+          scroll={{ x: true }}
+          columns={[
+            { title: 'Nombre', render: (_, m) => `${m.name} (${m.email})` },
+            {
+              title: 'Rol',
+              render: (_, m) => (
+                <Select
+                  size="small"
+                  aria-label={`Rol de ${m.name}`}
+                  value={m.role}
+                  options={roleOptions}
+                  onChange={(role) =>
+                    updateMember.mutate(
+                      { userId: m.userId, role },
+                      { onSuccess: notify.ok('Rol cambiado'), onError: notify.fail },
+                    )
+                  }
+                />
+              ),
+            },
+            {
+              title: 'Recurso',
+              render: (_, m) => (
+                <Select
+                  size="small"
+                  aria-label={`Recurso de ${m.name}`}
+                  style={{ minWidth: 140 }}
+                  value={m.resourceId ?? ''}
+                  options={resourceOptions}
+                  onChange={(value) =>
+                    updateMember.mutate(
+                      { userId: m.userId, resourceId: value || null },
+                      { onSuccess: notify.ok('Recurso cambiado'), onError: notify.fail },
+                    )
+                  }
+                />
+              ),
+            },
+            {
+              title: '',
+              render: (_, m) => (
+                <Button
+                  size="small"
+                  danger
+                  onClick={() =>
+                    confirmHold(modal, {
+                      title: '¿Quitar a esta persona del negocio?',
+                      okText: 'Quitar',
+                      onConfirm: () =>
+                        archiveMember.mutate(m.userId, {
+                          onSuccess: notify.ok('Persona quitada'),
+                          onError: (error) =>
+                            hasFutureBookings(error) && m.resourceId
+                              ? setReassigning(m)
+                              : notify.fail(error),
+                        }),
+                    })
+                  }
+                >
                   Quitar
                 </Button>
-              </Popconfirm>
-            ),
-          },
-        ]}
-      />
+              ),
+            },
+          ]}
+        />
+      </Handoff>
       <Card title="Invitar a alguien">
         <Form
           form={form}
@@ -143,9 +150,9 @@ export function TeamSection() {
               <Select options={resourceOptions} style={{ minWidth: 140 }} />
             </Form.Item>
             <Form.Item>
-              <Button type="primary" htmlType="submit" loading={invite.isPending}>
+              <ProgressButton type="primary" htmlType="submit" busy={invite.isPending}>
                 Invitar
-              </Button>
+              </ProgressButton>
             </Form.Item>
           </Flex>
         </Form>

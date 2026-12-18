@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useAgendaActions } from '../../api/bookings.ts';
 import { useResources } from '../../api/businesses.ts';
 import { whenLabel } from '../booking/format.ts';
+import { ProgressButton } from '../../craft/index.tsx';
 
 /**
  * Pasa los turnos futuros de un recurso a otro y, si se movieron todos, archiva.
@@ -66,10 +67,20 @@ export function ReassignModal({
       open
       title={title}
       onCancel={onClose}
-      onOk={submit}
-      okText="Reasignar y archivar"
       cancelText="Volver"
-      okButtonProps={{ disabled: !toResourceId, loading: reassign.isPending || archiving }}
+      footer={(_, { CancelBtn }) => (
+        <>
+          <CancelBtn />
+          <ProgressButton
+            type="primary"
+            disabled={!toResourceId}
+            busy={reassign.isPending || archiving}
+            onClick={submit}
+          >
+            Reasignar y archivar
+          </ProgressButton>
+        </>
+      )}
       destroyOnHidden
     >
       <Flex vertical gap="middle">

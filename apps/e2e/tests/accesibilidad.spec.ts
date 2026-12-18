@@ -33,6 +33,7 @@ test('pantallas públicas', async ({ page, request }) => {
     await page.goto(path);
     await expect(page.locator('#root')).not.toBeEmpty();
     await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
+    await expect(page.locator('.ant-skeleton')).toHaveCount(0);
     await expectAccessible(page);
   }
 });
@@ -47,6 +48,7 @@ test('pantallas con sesión', async ({ page, request }) => {
     await page.goto(`/panel/${business.businessId}/${section}`);
     await expect(page.locator('#root')).not.toBeEmpty();
     await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
+    await expect(page.locator('.ant-skeleton')).toHaveCount(0);
     await expectAccessible(page);
   }
   await page.goto('/cuenta');

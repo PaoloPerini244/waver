@@ -17,12 +17,14 @@ import {
   Typography,
   Upload,
 } from 'antd';
+import { useState } from 'react';
 import { useBusiness, useBusinessActions } from '../../api/businesses.ts';
 import { showFieldErrors } from '../../api/client.ts';
 import { SlugField } from '../../components/slug-field.tsx';
 import { publicUrl, zodRule } from '../../forms.ts';
 import { usePanel, useNotify } from './panel-context.ts';
 import { timezoneOptions } from './timezones.ts';
+import { ProgressButton, SavedPulse } from '../../craft/index.tsx';
 
 const fields = updateBusinessInputSchema.shape;
 
@@ -31,13 +33,17 @@ export function BusinessSection() {
   const { data } = useBusiness(businessId);
   const { update, uploadPhoto } = useBusinessActions(businessId);
   const notify = useNotify();
+  const [savedAt, setSavedAt] = useState(0);
   const [form] = Form.useForm<UpdateBusinessInput>();
   if (!data) return null;
   const { business } = data;
 
   const onFinish = (values: UpdateBusinessInput) => {
     update.mutate(values, {
-      onSuccess: notify.ok('Datos guardados'),
+      onSuccess: () => {
+        setSavedAt(Date.now());
+        notify.ok('Datos guardados')();
+      },
       onError: (error) => {
         if (!showFieldErrors(form, error)) notify.fail(error);
       },
@@ -132,9 +138,12 @@ export function BusinessSection() {
             <Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 6 }} />
           </Form.Item>
           {isAdmin && (
-            <Button type="primary" htmlType="submit" loading={update.isPending}>
-              Guardar
-            </Button>
+            <Flex align="center" gap="middle">
+              <ProgressButton type="primary" htmlType="submit" busy={update.isPending}>
+                Guardar
+              </ProgressButton>
+              <SavedPulse at={savedAt} />
+            </Flex>
           )}
         </Form>
       </Card>

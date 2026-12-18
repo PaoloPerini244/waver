@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useAuditLog } from '../../api/payments.ts';
 import { whenLabel } from '../booking/format.ts';
 import { usePanel } from './panel-context.ts';
+import { Handoff, TableSkeleton } from '../../craft/index.tsx';
 
 const actionLabels: Record<string, string> = {
   'receipt.approved': 'Aprobó un comprobante',
@@ -59,20 +60,21 @@ export function AuditSection() {
       <Typography.Title level={3} style={{ margin: 0 }}>
         Auditoría
       </Typography.Title>
-      <Table<AuditEntry>
-        rowKey="id"
-        loading={log.isPending}
-        dataSource={rows}
-        pagination={false}
-        scroll={{ x: true }}
-        locale={{ emptyText: 'Todavía no hay movimientos' }}
-        columns={[
-          { title: 'Cuándo', key: 'when', render: (_, e) => whenLabel(e.createdAt) },
-          { title: 'Quién', key: 'who', render: (_, e) => e.actorName ?? '—' },
-          { title: 'Qué', key: 'what', render: (_, e) => actionLabels[e.action] ?? e.action },
-          { title: 'Detalle', key: 'detail', render: (_, e) => detail(e) },
-        ]}
-      />
+      <Handoff loading={log.isPending} skeleton={<TableSkeleton />}>
+        <Table<AuditEntry>
+          rowKey="id"
+          dataSource={rows}
+          pagination={false}
+          scroll={{ x: true }}
+          locale={{ emptyText: 'Todavía no hay movimientos' }}
+          columns={[
+            { title: 'Cuándo', key: 'when', render: (_, e) => whenLabel(e.createdAt) },
+            { title: 'Quién', key: 'who', render: (_, e) => e.actorName ?? '—' },
+            { title: 'Qué', key: 'what', render: (_, e) => actionLabels[e.action] ?? e.action },
+            { title: 'Detalle', key: 'detail', render: (_, e) => detail(e) },
+          ]}
+        />
+      </Handoff>
       <Flex gap="small">
         <Button disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
           Más nuevos

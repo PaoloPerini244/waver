@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Button, Card, Input, Skeleton, type ButtonProps } from 'antd';
+import { App, Button, Card, Input, Skeleton, Typography, type ButtonProps } from 'antd';
 import { CheckOutlined, CopyOutlined, SearchOutlined } from '@ant-design/icons';
 
 // Microinteracciones (documentación 🎨 UI/UX de Doctainer, parte 3). Los estilos están en craft.css.
@@ -506,5 +506,68 @@ export function Disclose({ open, children }: { open: boolean; children: ReactNod
     <div className="craft-disclose" data-open={shown && open} aria-hidden={!open}>
       <div>{children}</div>
     </div>
+  );
+}
+
+/* Confirmación destructiva: modal.confirm con HoldButton en vez del botón de aceptar. */
+export function confirmHold(
+  modal: ReturnType<typeof App.useApp>['modal'],
+  {
+    title,
+    content,
+    okText,
+    cancelText = 'Volver',
+    onConfirm,
+  }: {
+    title: ReactNode;
+    content?: ReactNode;
+    okText: string;
+    cancelText?: string;
+    onConfirm: () => void;
+  },
+) {
+  const dialog = modal.confirm({
+    title,
+    content: (
+      <>
+        {content && <div>{content}</div>}
+        <div className="craft-hold-hint">Mantené apretado «{okText}» para confirmar.</div>
+      </>
+    ),
+    cancelText,
+    footer: (_, { CancelBtn }) => (
+      <>
+        <CancelBtn />
+        <HoldButton
+          type="primary"
+          danger
+          onConfirm={() => {
+            dialog.destroy();
+            onConfirm();
+          }}
+        >
+          {okText}
+        </HoldButton>
+      </>
+    ),
+  });
+}
+
+// Esqueleto con la forma de una tabla (encabezado y filas), para el Handoff de las listas del panel.
+export function TableSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <Card size="small">
+      <Skeleton active title={{ width: '40%' }} paragraph={{ rows, width: '100%' }} />
+    </Card>
+  );
+}
+
+/* «Guardado» que late cada vez que se guarda (at = momento del último guardado; 0 = nada todavía). */
+export function SavedPulse({ at }: { at: number }) {
+  if (!at) return null;
+  return (
+    <Typography.Text key={at} type="secondary" className="craft-pulse-text" role="status">
+      <CheckOutlined /> Guardado
+    </Typography.Text>
   );
 }

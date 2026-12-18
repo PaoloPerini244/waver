@@ -417,3 +417,10 @@ body:has(.ant-drawer-open .ant-drawer-mask) #root {
     transform: translateY(6px);
   }
 }
+
+/* Pista bajo el texto de una confirmación con hold. */
+.craft-hold-hint {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ant-color-text-secondary);
+}

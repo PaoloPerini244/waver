@@ -15,6 +15,7 @@ import {
 /** Segundo factor por mail (Hito 25): activar, entrar, reenviar, recuperar y pasarse a la app. */
 async function expectAccessible(page: Page) {
   await expect(page.locator('.ant-spin-spinning')).toHaveCount(0);
+  await expect(page.locator('.ant-skeleton')).toHaveCount(0);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
