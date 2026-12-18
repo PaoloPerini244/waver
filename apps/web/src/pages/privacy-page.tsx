@@ -3,7 +3,7 @@ import { AppShell } from '../components/app-shell.tsx';
 
 const { Title, Paragraph, Text } = Typography;
 
-const contactEmail = 'turnoknk@gmail.com';
+const contactEmail = 'waverop244@gmail.com';
 
 /**
  * Política de privacidad (Ley 25.326). Es la URL declarada en Google Auth Platform: si cambia la
