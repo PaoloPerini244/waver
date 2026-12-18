@@ -24,10 +24,16 @@ Sistema de turnos online **multi-negocio**: cualquier negocio (peluquería, cons
 - **Avisos**: confirmación, cancelación, reprogramación y recordatorio 24 h antes, por mail.
 - **Equipo**: administradores y empleados, con invitación por mail y permisos por rol.
 - **Privacidad y auditoría**: descargar tus datos, borrar tu cuenta y registro de acciones del negocio.
+- **Chatbot de turnos con IA** (Gemini, en `/probar`): atiende por el negocio de la demo, contesta precios, dirección y horarios libres reales, y reserva, cancela o cambia turnos con las mismas reglas que la página pública. Nada cambia sin que el cliente toque un botón, y al lado se ve la agenda del negocio actualizándose.
 
 ## Demo
 
-En <https://waver.paoloperini.dev> (la API duerme cuando no se usa: el primer pedido puede tardar unos segundos). Usuarios de prueba, todos con la contraseña `waver-demo-2026` (también aparecen como botones en la pantalla de login):
+En <https://waver.paoloperini.dev> (la API duerme cuando no se usa: el primer pedido puede tardar unos segundos). La portada tiene tres caminos:
+
+- **Ver la demo**: elegís un rol (Administradora, Empleada o Cliente) y entrás sin clave.
+- **Probá el bot** y **Crear cuenta**: con código de invitación (lo da el dueño del proyecto con `demo:invite`), para cuidar el gasto de la IA.
+
+Usuarios de prueba, todos con la contraseña `waver-demo-2026` (el login con mail está en `/entrar`):
 
 | Rol            | Mail                  |
 | -------------- | --------------------- |
@@ -46,6 +52,7 @@ Los datos de la demo se reinician cada noche y los mails a `@demo.waver` no se m
 | Backend       | Node.js 24 + Express 5 + TypeScript (monolito modular)               |
 | Base de datos | PostgreSQL en Neon, con Kysely y sus migraciones                     |
 | Validación    | Zod, con esquemas compartidos entre front y back (`packages/shared`) |
+| IA            | Gemini (REST, sin SDK) con herramientas, topes de gasto y caja negra |
 | Calidad       | ESLint, Prettier, Vitest, Supertest, Playwright + axe y Semgrep      |
 | Hosting       | Cloudflare Workers, Render, Neon (base y archivos) (planes gratis)   |
 
@@ -103,15 +110,17 @@ Comprobar que todo está conectado: <http://localhost:5180/api/v1/health/ready>.
 
 ## Scripts
 
-| Script                         | Qué hace                                                   |
-| ------------------------------ | ---------------------------------------------------------- |
-| `pnpm dev`                     | Levanta API y web en modo desarrollo                       |
-| `pnpm db:migrate`              | Aplica las migraciones pendientes                          |
-| `pnpm db:seed`                 | Carga (o reinicia) los datos de la demo                    |
-| `pnpm test`                    | Tests unitarios                                            |
-| `pnpm test:integration`        | Tests de integración (necesitan una base; corren en el CI) |
-| `pnpm lint` / `pnpm typecheck` | ESLint, Prettier y tipos                                   |
-| `pnpm build`                   | Build de la web                                            |
+| Script                                 | Qué hace                                                        |
+| -------------------------------------- | --------------------------------------------------------------- |
+| `pnpm dev`                             | Levanta API y web en modo desarrollo                            |
+| `pnpm db:migrate`                      | Aplica las migraciones pendientes                               |
+| `pnpm db:seed`                         | Carga (o reinicia) los datos de la demo                         |
+| `pnpm test`                            | Tests unitarios                                                 |
+| `pnpm test:integration`                | Tests de integración (necesitan una base; corren en el CI)      |
+| `pnpm lint` / `pnpm typecheck`         | ESLint, Prettier y tipos                                        |
+| `pnpm build`                           | Build de la web                                                 |
+| `pnpm --filter @waver/api demo:invite` | Crea, lista o revoca códigos de invitación (bot o cuenta)       |
+| `pnpm --filter @waver/api bot:eval`    | Caja negra del bot: conversaciones de prueba, calidad y tiempos |
 
 ## Contribuir
 
