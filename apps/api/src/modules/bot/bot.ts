@@ -304,6 +304,27 @@ interface ToolContext {
   session: BotSession;
   /** Lo deja proponer_turno: la respuesta pasa a ser el resumen con botones. */
   confirmation?: BotReply;
+  /** Lo que escribió el cliente en la conversación (en minúsculas), para no guardar datos inventados. */
+  said?: string;
+}
+
+const digits = (text: string) => text.replace(/\D/g, '');
+
+/**
+ * El mail y el teléfono tienen que salir de lo que escribió el cliente, no del modelo (del
+ * teléfono alcanzan los últimos 8 dígitos: el cliente no escribe el +54).
+ */
+function assertSaid(said: string, { email, phone }: BotCustomer['customer']) {
+  const missing = [
+    !said.includes(email.toLowerCase()) && 'mail',
+    !digits(said).includes(digits(phone).slice(-8)) && 'teléfono',
+  ].filter(Boolean);
+  if (missing.length) {
+    throw new BotToolError(
+      'datos_no_dados',
+      `El cliente no escribió su ${missing.join(' ni su ')}: pedíselo, no lo completes vos`,
+    );
+  }
 }
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -415,6 +436,7 @@ async function runTool(
     }
     case 'guardar_mis_datos': {
       const saved = await customerFrom(data, input);
+      if (ctx.said !== undefined) assertSaid(ctx.said, saved.customer);
       await session.saveCustomer(saved);
       return { guardado: true, nombre: saved.customer.name, mail: saved.customer.email };
     }
@@ -736,8 +758,13 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
   const tools: string[] = [];
   let text: string;
   let rounds = 0;
-  const ctx: ToolContext = { data: deps.data, session: deps.session };
+  const said = [...input.history.filter((t) => t.direction === 'in'), { body: input.text }]
+    .map((t) => sanitizeInput(t.body))
+    .join('\n')
+    .toLowerCase();
+  const ctx: ToolContext = { data: deps.data, session: deps.session, said };
   let failedTool: string | null = null;
+  let retried = false;
 
   for (;;) {
     const lastRound = rounds >= maxRounds;
@@ -764,6 +791,11 @@ export async function respond(deps: BotDeps, input: BotInput): Promise<BotResult
       .map((b) => b.text)
       .join('');
     const calls = response.content.filter((b) => b.type === 'tool_use');
+    // Gemini a veces devuelve una vuelta vacía (sin texto ni herramientas): se reintenta una vez.
+    if (!text.trim() && calls.length === 0 && !retried) {
+      retried = true;
+      continue;
+    }
     if (response.stop_reason !== 'tool_use' || calls.length === 0 || lastRound) break;
 
     messages.push({ role: 'assistant', content: response.content });
