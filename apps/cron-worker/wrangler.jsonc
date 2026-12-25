@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "turnok-cron",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "triggers": {
+    // Una vez por hora: tareas programadas de la API (vencimientos, recordatorios, limpieza).
+    // Entre corrida y corrida Render y Neon duermen (D59, reemplaza a D27): igual que TASKS_CRON.
+    "crons": ["0 * * * *"],
+  },
+  // Cuenta de fallas seguidas para avisar a la segunda. En local, Wrangler la simula.
+  "kv_namespaces": [{ "binding": "STATE", "id": "67c8a054f9914be291bc031e9526e47d" }],
+  // En local, .dev.vars la pisa con http://localhost:3100.
+  "vars": {
+    "API_URL": "https://turnok-api.onrender.com",
+  },
+  // Secretos (wrangler secret put; en local, .dev.vars): CRON_SECRET, ALERT_WEBHOOK_URL y ALERT_EMAIL.
+}

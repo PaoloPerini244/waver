@@ -1,0 +1,17 @@
+{
+  "name": "@waver/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.19.4",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1"
+  }
+}

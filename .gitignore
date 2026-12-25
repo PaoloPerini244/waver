@@ -1,0 +1,21 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+.vite/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Secretos locales del Worker (Wrangler)
+.dev.vars
+.wrangler/
+
+# Clave privada de los backups (scripts/setup-backups.sh)
+.backup-age.key
+.neon
+

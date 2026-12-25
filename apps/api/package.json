@@ -1,0 +1,44 @@
+{
+  "name": "@waver/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=../../.env src/server.ts",
+    "start": "node src/server.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "db:migrate": "node --env-file-if-exists=../../.env src/db/migrate.ts",
+    "db:seed": "node --env-file-if-exists=../../.env src/scripts/seed-demo.ts",
+    "demo:invite": "node --env-file-if-exists=../../.env src/scripts/demo-invite.ts",
+    "db:api-role": "node --env-file-if-exists=../../.env src/scripts/api-role-password.ts",
+    "mail:ethereal": "node src/scripts/ethereal-account.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1182.0",
+    "@aws-sdk/s3-request-presigner": "^3.1182.0",
+    "@node-rs/argon2": "^2.2.2",
+    "@waver/shared": "workspace:*",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "kysely": "^0.29.9",
+    "nodemailer": "^10.6.2",
+    "pg": "^8.23.1",
+    "pg-boss": "^12.40.0",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.4",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "pino-pretty": "^13.2.0",
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2"
+  }
+}

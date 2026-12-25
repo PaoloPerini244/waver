@@ -1,0 +1,69 @@
+# Blueprint de Render (🚀 Deploy): la API en el plan gratis, en Virginia, la misma región que el
+# proyecto de Neon de producción (aws-us-east-1). El deploy no es automático: lo dispara el
+# workflow «Deploy» con el deploy hook, después de correr las migraciones.
+services:
+  - type: web
+    name: turnok-api
+    runtime: node
+    plan: free
+    region: virginia
+    branch: main
+    autoDeployTrigger: 'off'
+    buildCommand: corepack pnpm install --frozen-lockfile --filter @waver/api...
+    startCommand: corepack pnpm --filter @waver/api start
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_VERSION
+        value: '24.24.0'
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      # Resend por HTTPS desde el dominio propio (D56); Render free bloquea los puertos SMTP (D55).
+      - key: MAIL_PROVIDER
+        value: resend
+      # Los valores se cargan a mano en el panel de Render (nunca en el repo).
+      - key: APP_URL
+        sync: false
+      # Usuario turnok_api (sin permisos sobre el esquema); el dueño de la base nunca va acá.
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_DIRECT
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        sync: false
+      - key: PROXY_SECRET
+        sync: false
+      # Cifra los segundos factores: si se pierde, nadie puede entrar con su código (guardala aparte).
+      - key: MFA_KEY
+        sync: false
+      # Mails (separados por coma) que entran a /plataforma, con segundo factor activo.
+      - key: PLATFORM_ADMINS
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: Waver <no-reply@waver.paoloperini.dev>
+      - key: S3_ENDPOINT
+        value: https://br-soft-cloud-bcxfs8ax.storage.c-16.us-east-1.aws.neon.tech
+      - key: S3_REGION
+        value: us-east-1
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_BUCKET_PUBLIC
+        value: turnok-public
+      - key: S3_BUCKET_PRIVATE
+        value: turnok-private
+      - key: S3_PUBLIC_BASE_URL
+        value: https://br-soft-cloud-bcxfs8ax.storage.c-16.us-east-1.aws.neon.tech/turnok-public
+      # Bot de /probar: sin GEMINI_API_KEY el chat responde 503 (la demo sin bot sigue andando).
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BOT_MODEL
+        value: gemini-3.5-flash-lite
+      - key: BOT_DAILY_BUDGET_USD
+        value: '1'

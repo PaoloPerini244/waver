@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, tipos, unitarios y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm audit --prod --audit-level high
+
+  semgrep:
+    name: Semgrep (seguridad)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: semgrep/semgrep:1.186.0@sha256:6e1b04340e60e910fbb4ddbf3c857ab0918f064417ad5ac530014ccb3cf8c8f1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: >-
+          semgrep scan --error --metrics=off
+          --config p/javascript --config p/typescript --config p/nodejs --config p/react
+          --config p/secrets --config p/github-actions
+
+  integration:
+    name: Integración (Postgres temporal)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: turnok
+          POSTGRES_PASSWORD: turnok
+          POSTGRES_DB: turnok_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U turnok"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # El dueño migra; la API y los tests usan turnok_api, sin permisos sobre el esquema.
+      MIGRATION_DATABASE_URL: postgresql://turnok:turnok@localhost:5432/turnok_test
+      DATABASE_URL: postgresql://turnok_api:turnok_api@localhost:5432/turnok_test
+      DATABASE_URL_DIRECT: postgresql://turnok_api:turnok_api@localhost:5432/turnok_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: psql "$MIGRATION_DATABASE_URL" -c "alter role turnok_api password 'turnok_api'"
+      - run: pnpm test:integration
+
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: turnok
+          POSTGRES_PASSWORD: turnok
+          POSTGRES_DB: turnok_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U turnok"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CI: true
+      # El dueño migra; la API y los tests usan turnok_api, sin permisos sobre el esquema.
+      MIGRATION_DATABASE_URL: postgresql://turnok:turnok@localhost:5432/turnok_e2e
+      DATABASE_URL: postgresql://turnok_api:turnok_api@localhost:5432/turnok_e2e
+      DATABASE_URL_DIRECT: postgresql://turnok_api:turnok_api@localhost:5432/turnok_e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:migrate
+      - run: psql "$MIGRATION_DATABASE_URL" -c "alter role turnok_api password 'turnok_api'"
+      # La demo (`peluqueria-demo`) para el E2E de `/probar`.
+      - run: pnpm db:seed
+      - run: pnpm --filter @waver/e2e exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: playwright-report
+          path: apps/e2e/playwright-report
+          retention-days: 7

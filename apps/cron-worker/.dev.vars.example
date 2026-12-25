@@ -1,0 +1,8 @@
+# Copiar a .dev.vars para `pnpm --filter @waver/cron-worker dev`. Mismo valor que en ../../.env.
+CRON_SECRET=
+# Opcional: aviso tras 2 fallas seguidas (por ejemplo, https://ntfy.sh/<tema-privado>).
+ALERT_WEBHOOK_URL=
+ALERT_EMAIL=
+
+# En local, la API de la PC (en producción, la de wrangler.jsonc).
+API_URL=http://localhost:3100

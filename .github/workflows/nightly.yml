@@ -1,0 +1,98 @@
+name: Nocturno
+
+# 03:00 de Buenos Aires: backup de producción cifrado con age a Neon Object Storage (proyecto
+# turnok-backups, se borra solo a los 15 días) y, después, reinicio de la demo. El backup está en
+# pausa mientras Waver sea una demo (D54): corre solo con la variable del repo BACKUPS_ENABLED=true,
+# que deja scripts/setup-backups.sh. El reinicio de la demo corre siempre.
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  backup:
+    name: pg_dump cifrado a Neon Object Storage
+    if: vars.BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Cliente de Postgres 18 y age
+        run: scripts/install-pg-client.sh && sudo apt-get install -y -qq age > /dev/null
+      - name: Backup cifrado y retención
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+          # Credencial del proyecto turnok-backups (storage:read y write).
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          # Neon Object Storage: rutas endpoint/bucket/clave y sin checksums que no pide.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+          BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          # Solo la clave pública: este job puede cifrar pero no abrir los backups.
+          AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          test -n "$AGE_RECIPIENT" || { echo 'Falta la variable BACKUP_AGE_RECIPIENT'; exit 1; }
+          aws configure set default.s3.addressing_style path
+          file="turnok-$(date -u +%Y-%m-%dT%H%MZ).dump"
+          pg_dump --format=custom --no-owner --no-privileges --file="$file" "$MIGRATION_DATABASE_URL"
+          age --recipient "$AGE_RECIPIENT" --output "$file.age" "$file"
+          rm "$file"
+          aws s3 cp "$file.age" "s3://$BUCKET/backups/$file.age" --endpoint-url "$S3_ENDPOINT"
+          # Neon guarda las reglas de vencimiento pero no las aplica: los viejos se borran acá.
+          cutoff=$(date -u -d '15 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          aws s3api list-objects-v2 --bucket "$BUCKET" --prefix backups/ --endpoint-url "$S3_ENDPOINT" \
+            --query "Contents[?LastModified<'$cutoff'].Key" --output text \
+            | tr '\t' '\n' | grep -v '^None$' | grep . | while read -r key; do
+                aws s3 rm "s3://$BUCKET/$key" --endpoint-url "$S3_ENDPOINT"
+              done || true
+
+  alert:
+    name: Avisar si falló
+    needs: backup
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: scripts/alert-issue.sh 'Falló el backup nocturno'
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  demo:
+    name: Reinicio de la demo
+    needs: backup
+    # También con el backup en pausa (skipped); no si falló.
+    if: ${{ !cancelled() && needs.backup.result != 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Environment propio sin aprobación (solo `main`): si pidiera aprobación, la demo no se
+    # reiniciaría sola de noche.
+    environment: demo-seed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @waver/api...
+      - run: pnpm db:seed
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}

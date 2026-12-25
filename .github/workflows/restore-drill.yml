@@ -1,0 +1,105 @@
+name: Ensayo de restauración
+
+# Una vez por mes: baja el último backup de Neon Object Storage (proyecto turnok-backups), lo descifra, lo restaura en una base vacía de una
+# branch nueva de Neon, reaplica los permisos de turnok_api, comprueba los datos y borra la branch.
+# Si falla, abre un issue (🚀 Deploy › Backups). En pausa con los backups (D54): corre solo con
+# la variable del repo BACKUPS_ENABLED=true.
+on:
+  schedule:
+    - cron: '0 9 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  restore:
+    name: Restaurar el último backup en una branch
+    if: vars.BACKUPS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Environment propio: la clave privada de age no está al alcance del deploy.
+    environment: restore-drill
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+      BRANCH: restore-drill-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Cliente de Postgres 18 y age
+        run: scripts/install-pg-client.sh && sudo apt-get install -y -qq age > /dev/null
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @waver/api...
+      - name: Bajar y descifrar el último backup
+        env:
+          # Credencial de solo lectura (storage:read) del proyecto turnok-backups.
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_READ_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_READ_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+          BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_AGE_KEY: ${{ secrets.BACKUP_AGE_KEY }}
+        run: |
+          aws configure set default.s3.addressing_style path
+          read -r key modified < <(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix backups/ \
+            --endpoint-url "$S3_ENDPOINT" --output text \
+            --query 'sort_by(Contents, &LastModified)[-1].[Key, LastModified]')
+          echo "Último backup: $key ($modified)"
+          # Si el nocturno dejó de andar, el ensayo falla aunque el backup viejo se restaure bien.
+          test "$(date -u -d "$modified" +%s)" -gt "$(date -u -d '36 hours ago' +%s)" \
+            || { echo 'El último backup tiene más de 36 horas'; exit 1; }
+          aws s3 cp "s3://$BUCKET/$key" backup.dump.age --endpoint-url "$S3_ENDPOINT"
+          umask 077
+          printf '%s\n' "$BACKUP_AGE_KEY" > "$RUNNER_TEMP/age.key"
+          age --decrypt --identity "$RUNNER_TEMP/age.key" --output backup.dump backup.dump.age
+          rm "$RUNNER_TEMP/age.key"
+      # Un solo paso: la cadena de la branch lleva la contraseña del dueño (copiada de main) y no
+      # sale de acá, ni a los logs ni a GITHUB_ENV.
+      - name: Restaurar en una base vacía, reaplicar permisos y comprobar
+        run: |
+          neon=(npx --yes neonctl@2 --project-id "$NEON_PROJECT_ID")
+          "${neon[@]}" branches create --name "$BRANCH" --parent main > /dev/null
+          url=$("${neon[@]}" connection-string "$BRANCH")
+          psql "$url" -qc 'create database restore_drill'
+          drill=$(sed -E 's#/[^/?]+(\?|$)#/restore_drill\1#' <<< "$url")
+          pg_restore --no-owner --no-privileges --exit-on-error --dbname="$drill" backup.dump
+          # pg_restore --no-privileges no trae los GRANT: db:migrate los reaplica a turnok_api.
+          MIGRATION_DATABASE_URL="$drill" pnpm db:migrate
+
+          q() { psql "$drill" -Atc "$1"; }
+          users=$(q 'select count(*) from users')
+          demo=$(q "select count(*) from businesses where slug = 'peluqueria-demo'")
+          policies=$(q "select count(*) from pg_policies where schemaname = 'public'")
+          grants=$(q "select has_table_privilege('turnok_api', 'public.bookings', 'select, insert, update, delete')
+            and has_schema_privilege('turnok_api', 'pgboss', 'usage')
+            and not has_table_privilege('turnok_api', 'public.audit_log', 'delete')")
+          echo "Usuarios: $users · negocio de la demo: $demo · políticas RLS: $policies · permisos de turnok_api: $grants"
+          test "$users" -gt 0 && test "$demo" -eq 1 && test "$policies" -gt 0 && test "$grants" = t
+      # Sin «|| true»: la branch tiene datos reales y, si queda, el issue lo avisa.
+      - name: Borrar la branch del ensayo
+        if: always()
+        run: npx --yes neonctl@2 --project-id "$NEON_PROJECT_ID" branches delete "$BRANCH"
+
+  alert:
+    name: Avisar si falló
+    needs: restore
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: scripts/alert-issue.sh 'Falló el ensayo de restauración'
+        env:
+          GH_TOKEN: ${{ github.token }}

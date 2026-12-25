@@ -1,0 +1,17 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Binarios de Wrangler (Worker de cron): sus scripts solo verifican el binario de la plataforma.
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+minimumReleaseAgeExclude:
+  - '@playwright/test@1.65.2'
+  - playwright-core@1.65.2
+  - playwright@1.65.2
+
+# ws de Miniflare (Wrangler, solo desarrollo) con el arreglo de GHSA-37g9-w4hg-h9qr.
+overrides:
+  'ws@>=8.0.0 <8.23.0': ^8.23.0

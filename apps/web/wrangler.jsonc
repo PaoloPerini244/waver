@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // El front (D57): archivos del build + proxy de /api a la API en Render (D44).
+  "name": "turnok",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Solo /api pasa por el Worker; lo demás se sirve directo, con las cabeceras de _headers.
+    "run_worker_first": ["/api", "/api/*"],
+  },
+  // La API solo acepta el origen de APP_URL y no hay vistas previas (D45).
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "waver.paoloperini.dev", "custom_domain": true }],
+  // Secretos (wrangler secret put; en local, .dev.vars): API_ORIGIN y PROXY_SECRET.
+}
